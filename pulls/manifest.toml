@@ -1,5 +1,5 @@
 id = "pulls"
-version = "0.5.1"
+version = "0.5.2"
 name = "Pulls"
 description = "Every pull request that's on you, in one place: what's blocking your own PRs (conflicts, comments, red CI, re-requests) and what's waiting for your review, with a read-only multi-agent review already prepped for each PR you're asked to review. Buttons resolve conflicts, ask a coding agent about a PR, quiz you on it and open it in your browser, and merged PRs you reviewed become recall cards. Setup asks for your GitHub login and the repos to watch, and offers the cron schedules for the PR watch and the status, queue and recall sweeps on your own cadence. Includes the Pulls Home widget."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/pulls"
@@ -32,9 +32,9 @@ explain the rails if the user asks how something works. All Pulls state lives un
 
 ## Check the engine resolves
 
-- These exist in `data/`: `scripts/pulls/pulls_config.py`, `scripts/pulls/harness/review-prep.js`,
-  `triggers/review-prep-work-prs/scripts/detect.py`, `.../queue.py`, `.../mine.py`,
-  `triggers/pr-recall-merge-watch/scripts/detect.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
+- These exist in `data/`: `scripts/pulls/pulls_config.py`,
+  `scripts/pulls/harness/review-prep.js` (reference only), `triggers/review-prep-work-prs/scripts/detect.py`,
+  `.../queue.py`, `.../mine.py`, `triggers/pr-recall-merge-watch/scripts/detect.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
 - In `lucidos triggers list`, the ten Pulls triggers that ship with this plugin are live, and exactly one
   trigger answers each of `ReviewPrepRequested`, `OwnPrPrepRequested`, `ReviewPrepManualRequested`,
   `PrStatusRefreshRequested`, `PrOpenRequested`, `PrConflictResolutionRequested`,
@@ -105,7 +105,7 @@ Set `app_id: "review-cockpit"` on each. The PR watch is what queues review prep,
 review, so say that a lighter cadence costs less. Without the status and queue sweeps Pulls only updates on its
 Refresh button. **Never create a trigger that answers one of the events the shipped triggers answer.**
 
-## 4. Claude Code skills and the review harness
+## 4. Claude Code skills and the deep review
 
 The rails run Claude Code skills from the pr-understanding set in the skillz marketplace: check that Claude
 Code has `pr-lanes`, `pr-summary`, `pr-intent`, `pr-story`, `pr-behaviour`, `pr-check` and `pr-recall` (with its
@@ -113,12 +113,16 @@ Code has `pr-lanes`, `pr-summary`, `pr-intent`, `pr-story`, `pr-behaviour`, `pr-
 name, and say which rails stay empty without them: no lanes panels or quizzes without pr-lanes and pr-check, no
 Summary on a PR's page without pr-summary, no recall cards without pr-recall. Don't install them yourself.
 
-The deep review runs the `review-prep` workflow. Copy `data/scripts/pulls/harness/review-prep.js` to
-`~/.claude/workflows/review-prep.js`. If that file already exists, compare it with the shipped copy: when they
-match, say so and skip; when they differ, show the difference and ask before overwriting. Then check that
-`.lucidos/cc-allowed-tools` in this workspace has a `Workflow` line. Without it the review waits on a prompt
-nobody sees and degrades to a single-context pass. If it's missing, ask the user to allow it (Always allow on
-the first Workflow prompt, or you add the line once they agree).
+The deep review runs as plain `Agent` subagent phases (Scope, Find, Verify, Sweep, Synthesize), described
+in `knowhow/review-prep-rail/agent-phases.md`. It needs no `Workflow` tool, no file in `~/.claude/workflows/`
+and no extra line in `.lucidos/cc-allowed-tools`. `data/scripts/pulls/harness/review-prep.js` ships only as a
+reference for the phase prompts and return shapes; don't install it anywhere.
+
+- **Updating from 0.5.1 or earlier:** the deep review no longer calls the `Workflow` tool, which a Lucidos
+  coding-agent session never has, so earlier deep reviews ran degraded (a few Explore finders, no adversarial
+  verifiers). Nothing to install. A `~/.claude/workflows/review-prep.js` or a `Workflow` line in
+  `.lucidos/cc-allowed-tools` left by an earlier setup is now unused: tell the user they can delete it, and
+  don't delete it yourself.
 
 ## 5. Command safety
 

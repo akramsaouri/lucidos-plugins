@@ -3294,7 +3294,7 @@ function boardBands(wsId) {
  * PR's 50 rows are restatements, and across the 14 artifacts on disk it's 163 of
  * 487 — a third of every findings page.
  *
- * WHERE THEY COME FROM. The workflow runs parallel finders over the same diff,
+ * WHERE THEY COME FROM. The deep review runs parallel finders over the same diff,
  * pools their candidates, and spawns ONE verifier per distinct `(file,line)`.
  * That verifier confirms every candidate it was handed and writes each as its own
  * row — so the fan-out that raises recall (five angles at one line) also lands
