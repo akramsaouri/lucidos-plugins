@@ -21,7 +21,7 @@ and an unattended run parks on a card nobody answers (thread 92373cbb, 2026-12-0
 sibling worktree's `node_modules`). So: stay in your own cwd worktree, never list or scan
 other worktrees, never write an absolute workspace path (not as an `||` fallback, comment or
 echo), use `read_file` / `glob_files` / `write_file` with data-relative paths, and with no
-`node_modules` run the przone-app `link-deps` helper or review statically. The full rules,
+`node_modules` run the workspace `link-deps` helper (where it supports the repo) or review statically. The full rules,
 the allowed command shapes and the block to paste into every child prompt are in
 `review-prep-rail/command-guard`. **Load it before spawning any child.**
 
@@ -94,7 +94,7 @@ does not re-derive it.**
    `origin/<base>` (§ The base), run the Agent phases (§ Invocation,
    `review-prep-rail/agent-phases`). Paste the Command-guard
    block (`review-prep-rail/command-guard`) into the child's prompt and the harness `notes`,
-   and tell it: no `node_modules`? run `link-deps` (przone-app) or review statically; never
+   and tell it: no `node_modules`? run `link-deps` (if it supports the repo) or review statically; never
    look in another worktree.
 4. **Harvest everything, refuted included**, with evidence (§ Harvest). Copy each verifier
    row's `severity` onto its finding unchanged.

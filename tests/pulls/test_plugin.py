@@ -226,8 +226,11 @@ class OpenPrTest(unittest.TestCase):
 class KnowhowTest(unittest.TestCase):
     def test_descriptions_fit_under_the_routing_clip(self):
         root = os.path.join(PLUGIN, "knowhow")
-        for name in os.listdir(root):
-            m = re.search(r"(?m)^description: (.*)$", read(os.path.join(root, name)))
+        docs = [os.path.join(d, n) for d, _, files in os.walk(root) for n in files if n.endswith(".md")]
+        self.assertTrue(any(os.sep in os.path.relpath(p, root) for p in docs), "sub-docs not walked")
+        for path in docs:
+            name = os.path.relpath(path, root)
+            m = re.search(r"(?m)^description: (.*)$", read(path))
             self.assertIsNotNone(m, name)
             text = json.loads(m.group(1)) if m.group(1).startswith('"') else m.group(1)
             self.assertLessEqual(len(text), 400, name)

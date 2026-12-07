@@ -1,6 +1,6 @@
 ---
 name: Review Prep Rail, command-guard rules (no workspace paths, no sibling worktrees)
-description: "What the Review prep rail's agents (Review prep - PRs, Own PR prep, the pr-* child, the deep-review child and the harness sub-agents) may and may not put in a shell command, so the command guard never raises an unanswerable SecretRead card. Load before spawning any review-prep child, when a review thread parked on a permission card naming a .lucidos or Application Support path, or when a deep review needs node_modules."
+description: "What the Review prep rail's agents (the prep triggers, the pr-* and deep-review children, harness sub-agents) may and may not put in a shell command, so the command guard never raises an unanswerable SecretRead card. Load before spawning any review-prep child, when a review thread parked on a permission card naming a .lucidos or Application Support path, or when a deep review needs node_modules."
 ---
 
 # Review prep rail: what a command may name
@@ -54,7 +54,7 @@ A fresh worktree has no `node_modules`, and the engine can remove the link while
 
 - **Never go looking in another worktree for one** (rule 2).
 - **Never `npm ci` in the worktree.** The path has a space, so the install fails.
-- **przone-app only:** run the helper once, in your own worktree, as its own command:
+- **Repos the workspace helper supports:** run it once, in your own worktree, as its own command:
 
   <copy>python3 $LUCIDOS_WORKSPACE/data/knowhow/scripts/findings_board.py link-deps</copy>
 
@@ -79,7 +79,7 @@ git reset --hard <head_sha>
 git diff --stat origin/<base>...<head_sha>
 git show <head_sha>:<repo-relative path>
 GH_CONFIG_DIR=<absolute ~/.config/gh-style dir> gh api user --jq .login
-python3 $LUCIDOS_WORKSPACE/data/knowhow/scripts/findings_board.py link-deps   # przone-app only
+python3 $LUCIDOS_WORKSPACE/data/knowhow/scripts/findings_board.py link-deps   # supported repos only
 lucidos data write artifacts/review-cockpit/findings/<slug>-<pr>-<sha7>.json --from <tmp>
 lucidos events emit ReviewFindingsProduced --summary "..." --payload '{...}'
 unlink node_modules
@@ -97,7 +97,7 @@ its file-writing tool, or a pipe.
 > `.lucidos/`, `Application Support`, `com.lucidos.app` or an absolute workspace path in any
 > command, including as an `||` fallback, comment or echo. Use read_file / glob_files /
 > grep_files / write_file with data-relative paths for workspace files. No node_modules? Do
-> not look elsewhere and do not npm ci: on przone-app run
+> not look elsewhere and do not npm ci: where the workspace helper supports the repo, run
 > `python3 $LUCIDOS_WORKSPACE/data/knowhow/scripts/findings_board.py link-deps` once, else
 > review statically and say which checks you could not run. If a command is refused, drop
 > that step and note it; never retry with another spelling.
