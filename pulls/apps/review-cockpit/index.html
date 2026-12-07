@@ -4695,16 +4695,14 @@ function reviewSignalHtml(r) {
     oi(REVIEW_ICON[r.key] || 'dot')}</span>${esc(r.label)}</span>`;
 }
 
-/* CI as GitHub's list draws it: one icon, no word — a red cross, a dot while
- * it runs, a green check once it passed. Read off `p.ci` itself for the check,
- * because ciOf() folds "passed" and "no checks" into one `ok` on purpose and
- * this slot must tell them apart: no checks draws an empty slot, never a tick
- * nobody earned. The word rides along for a screen reader and the tooltip. */
+/* CI as one icon, no word, and ONLY when it needs attention: a red cross when
+ * it failed, a dot while it runs. Passing CI draws nothing: a bare green tick
+ * beside "✓ Approved" read as a second approval, and the Merge button already
+ * says CI is fine. The empty slot keeps the column aligned. The word rides
+ * along for a screen reader and the tooltip. */
 function ciSignalHtml(p) {
   const st = ciOf(p);
-  const s = st !== 'ok' ? { ic: st === 'failed' ? 'x' : 'dot', ...CI_META[st] }
-    : /SUCCESS|PASS/.test(String(p?.ci || '').toUpperCase())
-      ? { ic: 'check', label: 'CI passed', tone: 'green' } : null;
+  const s = st !== 'ok' ? { ic: st === 'failed' ? 'x' : 'dot', ...CI_META[st] } : null;
   if (!s) return '<span class="sig sig-ci" aria-hidden="true"></span>';
   return `<span class="sig sig-ci" data-tooltip="${esc(s.label)}"><span class="sig-ic tone-${s.tone}">${
     oi(s.ic)}</span><span class="sr-only">${esc(s.label)}</span></span>`;
