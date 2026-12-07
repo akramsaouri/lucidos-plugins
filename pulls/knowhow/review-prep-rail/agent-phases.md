@@ -14,7 +14,7 @@ has it, the engine's session never does, and no setting in `~/.claude` or the tr
 changes that. Every deep review from late Nov to 2026-12-07 logged "Workflow tool
 unavailable" and fell back to 4 Explore finders with the parent verifying inline.
 The `Agent` tool is available, so the harness's phases run as ordinary subagents, the same
-way user-acquisition's `pre-pr-code-review` skill does. `scripts/pulls/harness/review-prep.js`
+way a repo's own pre-PR review skill would. `scripts/pulls/harness/review-prep.js`
 ships as the reference for the phase prompts and return schemas; **do not call
 `Workflow`**, and do not wait on it.
 
@@ -69,7 +69,7 @@ finding (new problems go to `observations`).
 ## Phase 4: Sweep (parent, then one critic)
 
 1. Parent runs the toolchain that works here (typecheck, lint, the affected tests). No
-   `node_modules`: `link-deps` helper for przone-app, else say so in `observations`.
+   `node_modules`: `link-deps` helper where it supports the repo, else say so in `observations`.
    A failure the base doesn't have becomes a finding (verify it in a quick Phase 3 pass).
 2. One `critic` agent gets the file list plus the kept findings' `file:line` + summary
    (not evidence) and answers: which changed files or risky paths got no finding and no
