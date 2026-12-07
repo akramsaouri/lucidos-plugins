@@ -1,6 +1,6 @@
 ---
 name: Review Prep Rail (PRs I'm asked to review → findings waiting)
-description: "How Pulls turns PRs you're asked to review into findings waiting in the Pulls app (review-cockpit/findings/v2): the detector and request gate, the per-fire checklist, the lanes-driven pr-* pass (also run on your own PRs), the review-prep workflow harness and the sweeps. Load when ReviewPrepRequested or OwnPrPrepRequested fires, writing findings, or a prep produced nothing."
+description: "How Pulls turns PRs you're asked to review into findings waiting in the Pulls app (review-cockpit/findings/v2): the detector and request gate, the per-fire checklist, the lanes-driven pr-* pass (also run on your own PRs), the Agent-phase deep review and the sweeps. Load when ReviewPrepRequested or OwnPrPrepRequested fires, writing findings, or a prep produced nothing."
 ---
 
 # Review Prep Rail
@@ -12,6 +12,18 @@ never edits the reviewed code.
 Which repos, which logins and which registered repositories are involved all come from
 `artifacts/review-cockpit/config.json` — see `pulls-config`. Nothing on this page names a
 repo; the config does.
+
+## Command rules for every agent this rail starts (read first)
+
+The command guard reads command TEXT and refuses any command naming `.lucidos/`,
+`Application Support`, `com.lucidos.app` or an absolute workspace path. No grant covers it
+and an unattended run parks on a card nobody answers (thread 92373cbb, 2026-12-07, hunting a
+sibling worktree's `node_modules`). So: stay in your own cwd worktree, never list or scan
+other worktrees, never write an absolute workspace path (not as an `||` fallback, comment or
+echo), use `read_file` / `glob_files` / `write_file` with data-relative paths, and with no
+`node_modules` run the przone-app `link-deps` helper or review statically. The full rules,
+the allowed command shapes and the block to paste into every child prompt are in
+`review-prep-rail/command-guard`. **Load it before spawning any child.**
 
 ## The pieces
 
@@ -79,7 +91,11 @@ does not re-derive it.**
 3. **Deep review, pinned to `head_sha`**: spawn a coding agent with
    `run_coding_agent(folder=<payload.folder>)`. In it, record the pre-reset SHA, reset the
    session's own branch to the head (§ Checkout), check the diff against
-   `origin/<base>` (§ The base), run the harness (§ Invocation).
+   `origin/<base>` (§ The base), run the Agent phases (§ Invocation,
+   `review-prep-rail/agent-phases`). Paste the Command-guard
+   block (`review-prep-rail/command-guard`) into the child's prompt and the harness `notes`,
+   and tell it: no `node_modules`? run `link-deps` (przone-app) or review statically; never
+   look in another worktree.
 4. **Harvest everything, refuted included**, with evidence (§ Harvest). Copy each verifier
    row's `severity` onto its finding unchanged.
 5. **Base-branch check** on any finding you'd hand to the author as theirs:
@@ -146,6 +162,8 @@ carries:
 - read-only and no checkout: read with `git show <sha>:<path>` after
   `git fetch origin refs/pull/<n>/head`; no redirects to `/tmp`, pipe instead;
 - never `Skill("code-review…")`;
+- the **Command-guard block** from `review-prep-rail/command-guard`, pasted verbatim, and no
+  workspace path of any kind (give data-relative paths only);
 - return every JSON block verbatim, lanes first, then one per skill in lane order.
 
 The trigger thread (not the child) writes each block with
@@ -227,62 +245,24 @@ invoking the harness: those come from GitHub and are the only independent check.
 commit at the head is normal; the three-dot form against `origin/<base>` still gives the
 author's own changes.
 
-## Invocation: the `review-prep` workflow, by name
+## Invocation: Agent phases, not the Workflow tool
 
-The harness ships as `scripts/pulls/harness/review-prep.js`; setup installs it at
-`~/.claude/workflows/review-prep.js`. Invoke it **by name**, with compact args:
+**The `Workflow` tool is not available in a Lucidos coding-agent session**, so every review
+that called it ran degraded (late Nov to 2026-12-07). The deep review runs its phases as
+plain `Agent` subagents instead: Scope, Find, Verify, Sweep, Synthesize. The prompts, return
+shapes, agent caps and coverage-gap rules are in `review-prep-rail/agent-phases`. **Load it
+and paste its rules into the deep-review child's prompt.** Never call `Workflow`.
 
-```js
-Workflow({ name: "review-prep", args: {
-  pr: { org, repo, number, title, author, head_sha, base_ref, files_changed, additions, deletions },
-  spec: "origin/<base>...<head_sha>",
-  toolchain: "which checks can run here, and which can't",
-  notes: "repo conventions and traps worth every agent knowing",
-  finders: [ { key, prompt }, … ],   // per-PR correctness angles + one cleanup angle
-  sweeps:  [ { key, prompt }, … ],   // CI toolchain / completeness passes
-  verify_cap: 88
-} })
-```
-
-Phases: Scope → Find (parallel finders) → Verify (one adversarial verifier per distinct
-`(file,line)`) → Sweep (run the repo's CI toolchain, then criticise the review) → Verify2 →
-Synthesize. The orchestration stays on disk and only the per-PR angles go in `args`:
-a 30 KB script passed inline killed a session on prompt length.
-
-- **`Workflow` must be allowed** (in `.lucidos/cc-allowed-tools` and the spawn's
-  `allowed_tools`). Without it the call waits on a prompt that never renders, times out,
-  and falls through to a degraded single-context review with no verdicts.
 - **Never `Skill("code-review")` or `Skill("code-review:code-review")`.** A marketplace
   plugin collides on that name and ends in `gh pr comment` on the live PR. Never pass
   `--fix` or `--comment`. Never run `/simplify`.
-- Keep each finder prompt short; split a finder with more than ~4 questions into two
-  rather than letting it die on prompt length.
-- Budget: a ~40-file PR is ~40-60 agents, ~4M subagent tokens, ~40 minutes. Finder count is
-  fixed; verifier count scales with how much is wrong, not how big the PR is.
-
-### The session can die after the workflow succeeds
-
-A reviewing session ending on `Prompt is too long` is not a lost run. The full structured
-return is written to
-`/private/tmp/claude-<uid>/<worktree-slug>/<cc-session-id>/tasks/<task-id>.output`
-(`{summary, agentCount, logs, result, workflowProgress, totalTokens, totalToolCalls}`,
-`result` = `{pr, spec, scope, counts, findings, refuted, synthesis}`), and the trigger
-thread can build the artifact from it. Check for it before re-running 40 minutes.
-
-`logs` is the only place a dead sub-agent is named (`[find:<key>] failed: Prompt is too
-long`). **A dead agent is a coverage gap and must reach `observations`**, or "unreviewed"
-reads as "clean".
+- If the session dies, the per-phase scratch file the child keeps is the recovery path;
+  build the artifact from it before re-running.
 
 ## Harvest: keep the full verified set
 
-The harness returns every kept finding (`synthesis.reported` is only the display slice, so
-`run.counts.reported` stays meaningful). Harvest all of them, not the slice. Refutations
-must carry their quoted counter-evidence: if the return lacks it, take it from the verifier
-agents' `StructuredOutput` in the transcript directory (`journal.jsonl` has a
-started/result pair per agent; each `agent-<id>.jsonl` holds the prompt at line 0 as a
-string or a content array, and `agent-<id>.meta.json` names its `agentType`). Record
-`run.claude_code_version` (`claude --version`): those transcripts are Claude Code internals
-and a silent layout change is diagnosable only by version.
+Harvest every verified row, not the `reported` display slice, and every refutation with
+its quoted counter-evidence. Record `run.claude_code_version` (`claude --version`).
 
 ## Output contract — schema `review-cockpit/findings/v2`
 
@@ -330,7 +310,7 @@ One artifact per PR head, at `artifacts/review-cockpit/findings/<repo_slug>-<pr>
 lucidos data write artifacts/review-cockpit/findings/store-812-<sha7>.json --from <tmp>
 lucidos events emit ReviewFindingsProduced \
   --summary "review-prep on storefront#812 (N files): V verified, R reported, X refuted" \
-  --payload '{"repo":"storefront","pr":812,"sha":"<sha7>","base":"<base>","source":"workflow-review-prep","verified":V,"reported":R,"refuted":X,"confirmed":C,"plausible":P,"files_changed":F,"elapsed_min":M,"cap_bound":false,"url":"<pr url>"}'
+  --payload '{"repo":"storefront","pr":812,"sha":"<sha7>","base":"<base>","source":"agent-phases","verified":V,"reported":R,"refuted":X,"confirmed":C,"plausible":P,"files_changed":F,"elapsed_min":M,"cap_bound":false,"url":"<pr url>"}'
 ```
 
 The app re-reads the findings directory on every `ReviewFindingsProduced`.
@@ -353,42 +333,11 @@ The app re-reads the findings directory on every `ReviewFindingsProduced`.
   and the PR still reads "review required". Two exits, both keeping a human in between:
   copy and open the Files tab, or a prefilled (never auto-sent) thread.
 
-## The Prep button
+## The Prep button and the sweeps
 
-`not prepped yet` on a review card is a schedule fact (poll, debounce, 40-minute review).
-The Prep button emits `ReviewPrepManualRequested`; `prep-a-pr-for-review-on-demand` re-reads
-the live head, skips the debounce and the request gate (a click is the most direct request
-there is), and emits the real `ReviewPrepRequested` with `manual: true`. It refuses an
-unlisted repo or a group with `prep: false`, a head that already has findings (unless
-Re-prep asked to replace them), and a head with a review **genuinely running**: it checks
-the thread list for a live "Review prep - PRs" thread, because a request event proves an
-intention, never a state. **Every refusal emits `ReviewPrepRefused`** (`reason`, `detail`,
-same key), and the app drops its optimistic lock and shows the reason.
-
-## The sweeps: `mine.py` and `queue.py`
-
-Both overwrite one snapshot and emit one event per sweep (`MyPrStatusSnapshotted`,
-`ReviewQueueSnapshotted`), which the app listens for. A failed identity or rail is recorded
-(`identities_failed`, `rails_failed`), never written as an empty result, so the app can say
-"unreachable" instead of showing a confident empty lane. With no usable config they write
-nothing and exit non-zero.
-
-- **`mine.py`** reads my open PRs per identity, scoped to the owners that identity watches,
-  in one GraphQL call each, and derives a state per PR: `conflict`, `comments`, `rerequest`,
-  `changes`, `ci`, `mergeable`, `approved`, `waiting`, `draft`. It reads all three comment
-  surfaces (inline threads, Conversation comments, review bodies), clears an ask by its own
-  author's later approval, flags reviewers whose last review sits on an old head (GitHub
-  doesn't re-request on push), and fills in `reviewDecision` when a repo without required
-  reviews leaves it null. For groups with `shipped_lane` it also writes `shipped.json`, my
-  merges of the last 7 days. It caches reviewers' avatars under `avatars/`.
-- **`queue.py`** is the review lane as a live reading, joined to findings: it reuses
-  `detect.requested_by_me()` and `detect.my_say()` (one gate, two callers), so the lane and
-  the rail never disagree. A PR I've had my say on drops to "Answered, waiting on them" and
-  comes back when the author pushes. It prunes findings and skill files for PRs that
-  merged or closed.
-
-`mergeable` is computed lazily by GitHub, so two back-to-back sweeps can legitimately
-disagree (`UNKNOWN` then `MERGEABLE`).
+How the Prep / Re-prep button validates and refuses, and how `mine.py` and `queue.py`
+build `my-prs.json`, `shipped.json` and `review-queue.json`, is in
+`review-prep-rail/sweeps-and-prep-button`. Load it when a button or a lane misbehaves.
 
 ## Read-only invariants
 
@@ -398,7 +347,9 @@ resolver is the one shipped rail that writes, and it is scoped separately (see
 
 - No commits, no pushes, no PR comments, no reviews, no labels. Never `--fix` / `--comment`.
 - No writes to tracked files in the reviewed repo; scratch goes to `/tmp`.
-- Never touch `.claude/worktrees/*` or any other checkout: those are live human sessions.
+- Never touch, list or scan any other checkout or worktree (`.claude/worktrees/*`, the
+  sibling Lucidos worktrees, `.superconductor/`): those are live sessions, and naming one in
+  a command is refused by the guard (`review-prep-rail/command-guard`).
 - Leave the session worktree parked and clean.
 - Unattended: **no questions**. Record what you'd ask as an `observations` entry.
 
@@ -423,3 +374,8 @@ mutation: treat it as a bug, not a reason to widen the grant.
 - **A script gets `CRED_GITHUB` only because its file declares it** (`# lucidos-credentials:`
   header). A credential under any other name never reaches the scripts; they fall back to
   `gh`.
+
+
+## Gotcha: never `rm node_modules` in a chained command (found 2026-12-06)
+
+The command guard refuses any command containing `rm … node_modules` (the worktree's node_modules symlink) as "deletes a Lucidos workspace", and every step chained after it (`lucidos data write`, `lucidos events emit`, `gh pr edit`, `git push`) silently never runs. It caused 23 dropped steps from 9 Nov to 6 Dec 2026 (1291 findings, 1301 emit, a push, `gh pr edit 1314`). Drop the link with `unlink node_modules` **as its own command**, and run delivery steps (writes, emits, pushes) as separate commands too.

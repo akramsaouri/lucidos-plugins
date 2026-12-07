@@ -1,3 +1,9 @@
+// REFERENCE ONLY (Pulls 0.5.2+). Nothing invokes this file. The `Workflow` tool it was
+// written for is not available inside a Lucidos coding-agent session, so the deep review
+// now runs these same phases as plain `Agent` subagents: see
+// knowhow/review-prep-rail/agent-phases.md. Kept for its phase prompts and return
+// schemas; do not install it into ~/.claude/workflows/.
+
 export const meta = {
   name: 'review-prep',
   description:
