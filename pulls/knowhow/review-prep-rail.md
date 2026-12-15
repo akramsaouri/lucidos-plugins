@@ -116,22 +116,20 @@ does not re-derive it.**
 `lanes[].next` names, nothing more. The same pass serves both rails: before the deep review
 on `ReviewPrepRequested`, and as the whole job on `OwnPrPrepRequested`.
 
-The skills (pr-lanes, pr-summary, pr-intent, pr-story, pr-behaviour, pr-check, pr-recall) are Claude
+The skills (pr-lanes, pr-summary, pr-intent, pr-story, pr-behaviour, pr-check) are Claude
 Code skills from the pr-understanding set in the skillz marketplace; setup checks they are
 installed. Each one's fenced JSON block is saved beside the findings:
 
 | Skill | Runs when | Invocation | Schema | Artifact |
 |---|---|---|---|---|
-| pr-lanes | always, first | `/pr-lanes <owner>/<repo>#<n>` (includes pr-recall **match** hits in `recall[]`) | `pr-skills/lanes/v2` | `artifacts/review-cockpit/lanes/<slug>-<pr>-<sha7>.json` |
+| pr-lanes | always, first | `/pr-lanes <owner>/<repo>#<n>` | `pr-skills/lanes/v3` (v2 still read) | `artifacts/review-cockpit/lanes/<slug>-<pr>-<sha7>.json` |
 | pr-summary | a lane has `next: "pr-summary"` (pr-lanes emits a `summary` lane first on every PR, trust-only included) | `/pr-summary <owner>/<repo>#<n>` | `pr-skills/summary/v1` | `.../summary/<slug>-<pr>-<sha7>.json` |
 | pr-intent | a lane has `next: "pr-intent"` | `/pr-intent <owner>/<repo>#<n>` | `pr-skills/intent/v1` | `.../intent/<slug>-<pr>-<sha7>.json` |
 | pr-story | a lane has `next: "pr-story"` | `/pr-story <owner>/<repo>#<n>` | `pr-skills/story/v3` (v2 still read) | `.../story/<slug>-<pr>-<sha7>.json` |
 | pr-behaviour | a lane has `next: "pr-behaviour"` | `/pr-behaviour <owner>/<repo>#<n>` | `pr-skills/behaviour/v1` | `.../behaviour/<slug>-<pr>-<sha7>.json` |
 | pr-check | a lane has `next: "pr-check"` | `/pr-check <owner>/<repo>#<n> --depth quiz` | `pr-skills/check/v1` (`mode: "quiz"`) | `.../check/<slug>-<pr>-<sha7>.json` |
 
-- **Never run from lanes:** `next: "pr-recall"` (its match hits are already in the lanes
-  file; `/pr-recall create` belongs to the merge rail, see `pr-recall-rail`) and
-  `next: null` (the `trust` lane). A lanes file with no lanes ends the pass.
+- **Never run from lanes:** `next: null` (the `trust` lane). A lanes file with no lanes ends the pass.
 - **pr-intent on my own PR** takes the PR body as the stated why. An empty body returns
   `status: "needs_why"`: save it as is, the app shows it. Never invent a why.
 - **pr-behaviour** gets no screenshots on an unattended run; never launch a simulator from
@@ -180,7 +178,7 @@ lucidos events emit PrPrepSkillsProduced --summary "pr-* pass on storefront#812:
               "missing":[]}'
 ```
 
-`asked` lists the skills lanes named (minus pr-recall and null); `missing` lists any that
+`asked` lists the skills lanes named (minus null); `missing` lists any that
 produced no valid block. A partial pass still saves what it has.
 
 ## Own PRs: the pass without a review
