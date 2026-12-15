@@ -48,13 +48,13 @@ class ManifestTest(unittest.TestCase):
 
     def test_setup_offers_every_sweep_on_a_shipped_script(self):
         for script in ("triggers/review-prep-work-prs/scripts/detect.py", "triggers/review-prep-work-prs/scripts/queue.py",
-                       "triggers/review-prep-work-prs/scripts/mine.py", "triggers/pr-recall-merge-watch/scripts/detect.py"):
+                       "triggers/review-prep-work-prs/scripts/mine.py"):
             self.assertIn(script, self.setup)
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, script)), script)
 
     def test_setup_covers_identity_repos_skills_grants_and_proof(self):
         for must in ("request_credential", "manage_repositories", "artifacts/review-cockpit/config.json",
-                     "pr-lanes", "pr-check", "pr-recall", "~/.claude/workflows/review-prep.js",
+                     "pr-lanes", "pr-check", "~/.claude/workflows/review-prep.js",
                      "Bash(gh:*)", "PrStatusRefreshRequested", "review-cockpit"):
             self.assertIn(must, self.setup)
 
@@ -74,7 +74,7 @@ class TriggersTest(unittest.TestCase):
             self.assertTrue(t["on"], slug)
             if t["run"]["type"] == "script":
                 self.assertTrue(os.path.exists(os.path.join(PLUGIN, t["run"]["path"])), slug)
-        self.assertEqual(found, 10)
+        self.assertEqual(found, 9)
 
     def test_every_script_compiles(self):
         for path in plugin_files():
@@ -87,8 +87,7 @@ class TriggersTest(unittest.TestCase):
         for rel in ("review-prep-work-prs/scripts/detect.py", "review-prep-work-prs/scripts/queue.py",
                     "review-prep-work-prs/scripts/mine.py", "refresh-pr-status-on-demand/scripts/run.py",
                     "prep-a-pr-for-review-on-demand/scripts/run.py",
-                    "resolve-pr-conflicts/scripts/run.py", "resolve-pr-conflicts/scripts/check_worktree.py",
-                    "pr-recall-merge-watch/scripts/detect.py"):
+                    "resolve-pr-conflicts/scripts/run.py", "resolve-pr-conflicts/scripts/check_worktree.py"):
             self.assertIn("# lucidos-credentials: CRED_GITHUB", read(os.path.join(TRIGGERS, rel)), rel)
 
 

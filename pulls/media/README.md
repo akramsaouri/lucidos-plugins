@@ -20,8 +20,6 @@ read-only multi-agent review has usually already run, so the findings are waitin
 - **Buttons**: resolve a conflict with a coding agent (rebase or merge, per repo), open a Claude Code
   thread with a question about a finding or a whole PR prefilled, get quizzed or drilled on a PR, refresh status, open the PR in
   the browser you choose, and optionally merge from the row after a live pre-flight.
-- **Recall cards**: when a PR you reviewed merges, a few one-line cards on how the code works now, flagged
-  the next time a PR touches the same code.
 - **One tab per GitHub owner**, each read as the login that can see it, and a Home widget counting what's
   on you.
 
@@ -30,11 +28,11 @@ read-only multi-agent review has usually already run, so the findings are waitin
 - The `gh` CLI, logged in as each GitHub account you use.
 - Local clones of the repos you watch. Setup registers them as Lucidos repositories.
 - Claude Code with the pr-understanding skills from the skillz marketplace (pr-lanes, pr-summary,
-  pr-intent, pr-story, pr-behaviour, pr-check, pr-recall). Setup checks for them and says what's missing.
+  pr-intent, pr-story, pr-behaviour, pr-check). Setup checks for them and says what's missing.
 - Lucidos 0.52.1 or later.
 
 Setup asks for your GitHub login and the repos to watch, writes them to one config file, and offers the
-schedules (the PR watch and the status, queue and recall sweeps) on your own cadence. Plugins can't ship
+schedules (the PR watch and the status and queue sweeps) on your own cadence. Plugins can't ship
 schedules, so without them Pulls only updates when you press Refresh.
 
 ## Try first

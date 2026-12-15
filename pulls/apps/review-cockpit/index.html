@@ -827,13 +827,10 @@
       .foot-body.hidden { display: none; }
 
       /* ---- 8b. the pr-* skill panels ------------------------------------
-         A PR's page reads in four sections — Orient (Lanes, Story), Review
-         (Findings), Prove (Check) and Remember (Recall hits) — each a
-         heading over the board's boxes, one box per lane, with a Recall
-         alert above them all when this PR breaks a stored card. The colour
-         rule holds, and a lane's tone is its state (see §8c): a hit this PR
-         breaks is red, an unclear one yellow, one it keeps is quiet; a grade
-         is green, yellow or red for correct, partial, wrong; stale and "no
+         A PR's page reads in three sections — Orient (Lanes, Story), Review
+         (Findings) and Prove (Check) — each a heading over the board's
+         boxes, one box per lane. The colour rule holds, and a lane's tone is
+         its state (see §8c): a grade is green, yellow or red for correct, partial, wrong; stale and "no
          answer came back" are yellow. The diagram carries no colour at all.
 
          A SECTION HEADING is the board's group header (Mine / Reviews) at a
@@ -863,40 +860,6 @@
       .sect:has(> .sect-body[hidden]) + .sect { margin-top: var(--space-lg); }
       .sect-body > .band:first-of-type, .sect-body > .runbar { margin-top: var(--space-md); }
 
-      /* The Recall alert: GitHub's flash — the degraded notice's shape on a
-         wash of its tone, because it is the same kind of thing: something on
-         this page you must not skim past. */
-      .recall-alert { --band-tone: var(--accent-yellow);
-                      display: flex; align-items: flex-start; gap: var(--space-md);
-                      padding: var(--space-md) var(--space-lg);
-                      border: 1px solid color-mix(in srgb, var(--band-tone) 40%, var(--border-color));
-                      border-radius: var(--radius-lg);
-                      background: color-mix(in srgb, var(--band-tone) 7%, var(--bg-primary)); }
-      .recall-alert.band-tone-red { --band-tone: var(--accent-red); }
-      .recall-alert-mark { display: flex; padding-top: 0.125rem; }
-      .recall-alert-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column;
-                           gap: var(--space-xs); }
-      .recall-alert-text strong { font-size: var(--font-size-md); font-weight: 600; color: var(--text-primary); }
-      .recall-alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem;
-                           font-size: var(--font-size-sm); line-height: 1.5; color: var(--text-secondary); }
-      .recall-alert-list li { display: grid; grid-template-columns: 1rem minmax(0, 1fr);
-                              column-gap: var(--space-xs); overflow-wrap: anywhere; }
-      .recall-alert .linkish { align-self: flex-start; margin-top: var(--space-xs); font-size: var(--font-size-xs); }
-      .recall-alert + .sect { margin-top: var(--space-xl); }
-
-      /* One recall card: mark | fact, provenance, why | the verdict word.
-         The board row's columns, without its button-shaped title. */
-      .srow { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto;
-              column-gap: var(--space-md); align-items: start;
-              padding: 0.625rem var(--space-lg); }
-      .srow-ic { font-size: var(--font-size-md); font-weight: 700; line-height: 1.4;
-                 text-align: center; }
-      .srow-main { min-width: 0; }
-      .srow-title { margin: 0; font-size: var(--font-size-md); font-weight: 500; line-height: 1.4;
-                    color: var(--text-primary); overflow-wrap: anywhere; }
-      .srow-note { margin: var(--space-xs) 0 0; font-size: var(--font-size-sm); line-height: 1.5;
-                   color: var(--text-secondary); overflow-wrap: anywhere; }
-
       /* WHY THIS RAN: a callout at the top of a lane's body — GitHub's
          flash, on a wash of the lane's own tone — naming the pr-lanes lane
          that fired it. Above the hairline that starts the lane's rows. */
@@ -921,7 +884,7 @@
       .lrow { margin: 0; padding: 0.625rem var(--space-lg); font-size: var(--font-size-sm);
               line-height: 1.5; color: var(--text-primary); overflow-wrap: anywhere; }
       @media (hover: hover) {
-        :is(.lrow, .srow):hover { background-color: var(--bg-hover); }
+        .lrow:hover { background-color: var(--bg-hover); }
       }
       .lrow-head { display: flex; flex-wrap: wrap; align-items: baseline;
                    gap: var(--space-xs) var(--space-sm); min-width: 0; }
@@ -1153,8 +1116,7 @@
          Counter takes it too, as Your turn's does. Accent: the lane fired
          and has something to read. Yellow: it flags something — the diff and
          the why disagree, the PR does several things, a file is unreadable
-         or was not produced, a recall card may no longer hold. Red: a recall
-         card this PR breaks, a confirmed finding. Muted: the lane did not
+         or was not produced. Red: a confirmed finding. Muted: the lane did not
          fire, or has nothing — and a muted
          box's title steps down to secondary text, so a page of lanes reads
          loud to quiet before a word of it is read. */
@@ -1293,7 +1255,7 @@
         animation: menu-in var(--duration-fast) ease-out; }
       :root:not([data-motion="reduce"]) :is(.row, :is(a, button).badge, .btn-inline, .pick, .linkish,
           .crumb, .thr-head, .dupes-head, .foot-head, .band-title, .band-head, .ws-tab, .ws-tab-in,
-          .lrow, .srow) {
+          .lrow) {
         transition: background-color var(--duration-fast), border-color var(--duration-fast),
                     color var(--duration-fast); }
       :root:not([data-motion="reduce"]) :is(.badge-live, .prep-live-dot)::before {
@@ -1371,7 +1333,7 @@
         .pr-title { font-size: var(--font-size-xl); }
         .pr-meta .go-gh { flex-basis: 100%; margin-left: 0; }
         .pr-meta .sub-branch { max-width: 100%; }
-        .srow, .chk, .story-finding, .story-diagram, .recall-alert, .lrow, .lane-reasons,
+        .chk, .story-finding, .story-diagram, .lrow, .lane-reasons,
         .prpage .foot-head, .prpage .foot-body > .markdown-content {
           padding-left: var(--space-md); padding-right: var(--space-md); }
         /* A lane row's file:line ref drops to its own line, left-aligned. */
@@ -1466,7 +1428,6 @@
  *         artifacts/review-cockpit/findings/*.json   (findings/v2, written by the prep rail — others' PRs)
  *         artifacts/review-cockpit/{lanes,story,check}/<slug>-<pr>-<sha7>*.json
  *                                                    (pr-skills/*, the pr-* skill panels on a PR's page)
- *         artifacts/pr-recall/cards.json             (pr-recall/cards/v1, to name a recall hit's files)
  * Writes: artifacts/review-cockpit/triage.json       (the only mutable state this app owns)
  *
  * The folder id stays `review-cockpit` deliberately: renaming it would orphan every
@@ -4083,7 +4044,6 @@ const OI = {
    * Octicons SVG build. */
   book: 'M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z',
   beaker: 'M5 5.782V2.5h-.25a.75.75 0 0 1 0-1.5h6.5a.75.75 0 0 1 0 1.5H11v3.282l3.666 5.76C15.619 13.04 14.543 15 12.767 15H3.233c-1.776 0-2.852-1.96-1.899-3.458Zm-2.4 6.565a.75.75 0 0 0 .633 1.153h9.534a.75.75 0 0 0 .633-1.153L12.225 10.5h-8.45ZM9.5 2.5h-3V6c0 .143-.04.283-.117.403L4.73 9h6.54L9.617 6.403A.746.746 0 0 1 9.5 6Z',
-  history: 'm.427 1.927 1.215 1.215a8.002 8.002 0 1 1-1.6 5.685.75.75 0 1 1 1.493-.154 6.5 6.5 0 1 0 1.18-4.458l1.358 1.358A.25.25 0 0 1 3.896 6H.25A.25.25 0 0 1 0 5.75V2.104a.25.25 0 0 1 .427-.177ZM7.75 4a.75.75 0 0 1 .75.75v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.751.751 0 0 1 7 8.25v-3.5A.75.75 0 0 1 7.75 4Z',
   info: 'M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z',
   checklist: 'M2.5 1.75V13.25Q2.5 13.5 2.75 13.5H5.906Q6.219 13.5 6.438 13.719Q6.656 13.938 6.656 14.25Q6.656 14.562 6.438 14.781Q6.219 15 5.906 15H2.75Q2.031 15 1.516 14.484Q1 13.969 1 13.25V1.75Q1 1.031 1.516 0.516Q2.031 0 2.75 0H11.25Q11.969 0 12.484 0.516Q13 1.031 13 1.75V9.5Q13 9.781 12.781 10.016Q12.562 10.25 12.25 10.25Q11.938 10.25 11.719 10.016Q11.5 9.781 11.5 9.5V1.75Q11.5 1.5 11.25 1.5H2.75Q2.5 1.5 2.5 1.75ZM15.781 11.281 11.219 15.75Q11 15.938 10.688 15.938Q10.375 15.938 10.156 15.719Q10.156 15.719 9.672 15.234Q9.188 14.75 8.719 14.25L8.219 13.781Q8.031 13.562 8.031 13.281Q8.031 12.969 8.25 12.75Q8.469 12.531 8.781 12.531Q9.062 12.531 9.281 12.719L10.688 14.156L14.719 10.219Q14.938 10 15.25 10Q15.562 10 15.781 10.219Q16 10.438 16 10.75Q16 11.062 15.781 11.281ZM4.75 4H9.25Q9.562 4 9.781 4.219Q10 4.438 10 4.75Q10 5.062 9.781 5.281Q9.562 5.5 9.25 5.5H4.75Q4.438 5.5 4.219 5.281Q4 5.062 4 4.75Q4 4.438 4.219 4.219Q4.438 4 4.75 4ZM4.75 7H6.75Q7.062 7 7.281 7.219Q7.5 7.438 7.5 7.75Q7.5 8.062 7.281 8.281Q7.062 8.5 6.75 8.5H4.75Q4.438 8.5 4.219 8.281Q4 8.062 4 7.75Q4 7.438 4.219 7.219Q4.438 7 4.75 7Z',
 };
@@ -6338,11 +6298,9 @@ function detailHtml() {
     ${prHeadHtml({ pr: { ...pr, base_ref: pr.base_ref || 'main' }, sha7: pr.sha7, author: pr.author,
       files: pr.files_changed, labels: reqLabelHtml(pr) })}
 
-    ${/* The pr-* skill panels frame the findings: Orient before them (and a
-        Recall alert above everything, when this PR breaks a stored card),
-        Prove and Remember after. Each renders only when its file exists at
-        the PR's live head; see skillHead. */
-      sh ? recallAlertHtml(sh) : ''}
+    ${/* The pr-* skill panels follow the findings: Summary, Orient and Prove.
+        Each renders only when its file exists at the PR's live head; see
+        skillHead. */''}
     ${sectHtml('review', 'Review', `
     <div class="runbar${nPick ? ' armed' : ''}">
       <div class="grow">
@@ -6376,7 +6334,7 @@ function detailHtml() {
     </div>` : ''}
     ${bodyHtml}
     ${foot}`, tally.issues, tallyText(tally))}
-    ${sh ? summaryHtml(sh) + orientHtml(sh) + proveHtml(sh) + rememberHtml(sh) : ''}</div>`;
+    ${sh ? summaryHtml(sh) + orientHtml(sh) + proveHtml(sh) : ''}</div>`;
 }
 
 /* `dupes` are the same defect restated at the same line (see clusterByLoc). They
@@ -6575,13 +6533,13 @@ function currentSha(key) {
 /* ---------- the pr-* skill panels ----------
  *
  * What replaced the map rail. The pr-* skills (skillz: pr-lanes, pr-summary,
- * pr-intent, pr-story, pr-behaviour, pr-check, pr-recall) run on a PR's head
+ * pr-intent, pr-story, pr-behaviour, pr-check) run on a PR's head
  * through the rails' triggers and leave JSON beside the findings, one file per
  * skill per head. pr-lanes always runs first and always names pr-summary (its
  * `summary` lane); the others run only when a lane's `next` names them — see
  * each lane box's Why-this-ran callout (laneWhyHtml):
  *
- *   artifacts/review-cockpit/lanes/<slug>-<pr>-<sha7>.json      pr-skills/lanes/v2      recall hits + lanes
+ *   artifacts/review-cockpit/lanes/<slug>-<pr>-<sha7>.json      pr-skills/lanes/v3      signals + lanes
  *   artifacts/review-cockpit/summary/<slug>-<pr>-<sha7>.json    pr-skills/summary/v1    what the PR does, how, where
  *   artifacts/review-cockpit/intent/<slug>-<pr>-<sha7>.json     pr-skills/intent/v1     the stated why, checked
  *   artifacts/review-cockpit/story/<slug>-<pr>-<sha7>.json      pr-skills/story/v4      up to 3 Mermaid flows
@@ -6611,16 +6569,18 @@ function currentSha(key) {
  * with a sentence saying so, rather than spinning forever. */
 
 const SKILL_DIR = 'artifacts/review-cockpit';
-const RECALL_STORE_PATH = 'artifacts/pr-recall/cards.json';
 const PELE_PATH = 'apps/review-cockpit/vendor/pele.min.js';
 const SKILL_SCHEMA = {
-  lanes: 'pr-skills/lanes/v2', story: 'pr-skills/story/v4', check: 'pr-skills/check/v1',
+  lanes: 'pr-skills/lanes/v3', story: 'pr-skills/story/v4', check: 'pr-skills/check/v1',
   quiz: 'pr-skills/check/v1', teachback: 'pr-skills/check/v1',
   intent: 'pr-skills/intent/v1', behaviour: 'pr-skills/behaviour/v2',
   summary: 'pr-skills/summary/v1',
 };
-/* Older ids that still render. lanes/v2 changed only `signals` (its `sensitive`
- * categories and `familiarity` shape), which no panel reads, so a v1 file draws the same.
+/* Older ids that still render. lanes/v3 dropped pr-recall: no `recall[]`, no `remember`
+ * lane, no `still_true`. A v2 file may still carry them; nothing reads them, and a
+ * `remember` lane's `next: "pr-recall"` has no LANE_NEXT_SKILL entry, so it draws as
+ * v3. lanes/v2 changed only `signals` (its `sensitive` categories and `familiarity`
+ * shape), which no panel reads, so a v1 file draws the same too.
  * story/v2 adds `flows[].group`, `event`/`launch` kinds, and guarantees `flows` lists
  * every flow; a v1 file has none of that and falls back to sorting the extra flows by
  * `changed_lines` (see storyBandHtml). story/v3 adds `diagram.kind` (sequence | state |
@@ -6630,7 +6590,7 @@ const SKILL_SCHEMA = {
  * (`shots`, or `no_shot_reason`) and drops the top-level `capture`; a v1 file's `capture`
  * still shows, as the shots that were never taken. */
 const SKILL_SCHEMA_OLDER = {
-  lanes: ['pr-skills/lanes/v1'],
+  lanes: ['pr-skills/lanes/v2', 'pr-skills/lanes/v1'],
   story: ['pr-skills/story/v3', 'pr-skills/story/v2', 'pr-skills/story/v1'],
   behaviour: ['pr-skills/behaviour/v1'],
 };
@@ -6646,7 +6606,6 @@ const DEVICE_SKEW_MS = 60000;
 
 let SKILL_DOCS = new Map();    // data path -> { doc } | { missing: true } | { error }
 let SKILL_LOADING = new Set(); // base names with a read in flight
-let RECALL_CARDS = null;       // card id -> card; null until read; empty = no store yet
 let PREP_SKILLS = new Map();   // base name -> newest PrPrepSkillsProduced payload
 let PREP_LATEST = new Map();   // `${slug}-${pr}` -> { sha7, head_sha, t } of the newest pass
 let CHECKING = new Map();      // checkKey -> { at, answers, explanation, done, error, stale }
@@ -6821,24 +6780,6 @@ async function readSkillDoc(path, kind, sha7) {
   return { doc: d };
 }
 
-/* The card store is the only place a recall hit's files live — the lanes file
- * names the card, not what it covers. No store yet is "no cards". */
-async function loadRecallCards() {
-  const m = new Map();
-  try {
-    const d = JSON.parse(await lucidos.data.read(RECALL_STORE_PATH));
-    if (d?.schema === 'pr-recall/cards/v1') for (const c of d.cards || []) if (c?.id) m.set(c.id, c);
-  } catch (e) { /* missing or unreadable: no cards to join */ }
-  RECALL_CARDS = m;
-}
-
-function recallFiles(hit) {
-  const own = hit.files || hit.card?.files || hit.via?.files;
-  if (Array.isArray(own) && own.length) return own;
-  const c = RECALL_CARDS?.get(hit.card_id);
-  return Array.isArray(c?.files) ? c.files : [];
-}
-
 /* Reads every file for a head. Resolves true when anything on screen
  * would change, so the caller re-renders only then. */
 async function loadSkillDocs(h) {
@@ -6853,11 +6794,6 @@ async function loadSkillDocs(h) {
       if (JSON.stringify(SKILL_DOCS.get(P[k])) !== JSON.stringify(got[i])) changed = true;
       SKILL_DOCS.set(P[k], got[i]);
     });
-    if (got[0].doc) {
-      const before = RECALL_CARDS ? JSON.stringify([...RECALL_CARDS.keys()]) : null;
-      await loadRecallCards();
-      if (JSON.stringify([...RECALL_CARDS.keys()]) !== before) changed = true;
-    }
     return changed;
   } finally {
     SKILL_LOADING.delete(h.base);
@@ -7008,21 +6944,16 @@ function drillState(h) {
  *   Review    Findings              the prep rail's verdicts (the findings page's own)
  *   Orient    Lanes, Story          what the PR is and how to read it
  *   Prove     Check                 Quiz, Teach-back, Drill
- *   Remember  Recall hits           every stored card this PR touches
  *
  * The Summary is not a section: it is short and it is the first thing read,
- * so it is one box, always open, with no Counter. A Recall hit this PR breaks
- * (or may break) is an alert above even that — it is the most expensive thing
- * on the page to miss — while Remember holds the full list, the ones that
- * still hold included. */
+ * so it is one box, always open, with no Counter. */
 
 /* A heading over a group of boxes: the board's group header (Mine / Reviews)
  * at a heading's size — octicon, name, Counter. `inner` empty means no section
- * at all. `count` is what the section lists (lanes, findings, questions,
- * recall hits) and `say` names it for the tooltip and a screen reader; a null
+ * at all. `count` is what the section lists (lanes, findings, questions) and `say` names it for the tooltip and a screen reader; a null
  * count draws no Counter, because a missing number is no answer while a drawn
  * 0 is "checked, clear". */
-const SECT_ICON = { orient: 'book', review: 'checklist', prove: 'beaker', remember: 'history' };
+const SECT_ICON = { orient: 'book', review: 'checklist', prove: 'beaker' };
 
 /* Every section starts CLOSED and folds like a band: the heading wraps the
  * toggle (see bandHeadHtml for why), and the Counter stays in it, so a closed
@@ -7076,27 +7007,13 @@ function proveHtml(h) {
   return sectHtml('prove', 'Prove', boxes.join(''), n, n == null ? '' : plural(n, 'quiz question'));
 }
 
-/* Recall was checked whenever the lanes file exists, so its absence of hits
- * is an answer and is said as one — inside the box, the way an empty Your
- * turn says it on the board. */
-function rememberHtml(h) {
-  const lanes = skillRead(h, 'lanes')?.doc;
-  if (!lanes) return '';
-  const hits = recallHits(h);
-  return sectHtml('remember', 'Remember', recallBandHtml(h, hits, RECALL_CARDS && !RECALL_CARDS.size
-      ? 'No recall cards are stored yet.'
-      : `No stored card matches this PR at <code>${esc(h.sha7)}</code>.`),
-    hits.length, plural(hits.length, 'recall hit'));
-}
-
 const SKILL_METHOD = { lanes: 'Lanes', summary: 'Summary', intent: 'Intent', story: 'Story', behaviour: 'Behaviour', check: 'Check' };
 
 /* ---- summary ----
  *
  * pr-summary's what / how / where: a paragraph, an ordered list of steps, and
  * the files that carry it, each a path linked to its blob at the summary's
- * head with its role muted beside it. Like Recall hits, the header bar does
- * not fold. `status: "error"` is the header bar alone, the reason its
+ * head with its role muted beside it. The header bar does not fold. `status: "error"` is the header bar alone, the reason its
  * why-line. With no file at the live head, the lane's queued or not-produced
  * bar, or nothing. */
 function summaryHtml(h) {
@@ -7209,82 +7126,6 @@ function notProducedBoxes(h, kinds) {
     state: 'Not produced', whyHtml: `No ${esc(SKILL_METHOD[k])} from the pr-* pass at <code>${esc(h.sha7)}</code>.` }));
 }
 
-const RECALL_VERDICT = {
-  no:      { word: 'No',      mark: '✗', tone: 'red',    rank: 0 },
-  unclear: { word: 'Unclear', mark: '?', tone: 'yellow', rank: 1 },
-  yes:     { word: 'Yes',     mark: '✓', tone: 'quiet',  rank: 2 },
-};
-function recallVerdict(r) { return RECALL_VERDICT[r.still_true] || RECALL_VERDICT.unclear; }
-
-/* The hits, no → unclear → yes: the order pr-lanes writes them in, enforced. */
-function recallHits(h) {
-  const hits = (skillRead(h, 'lanes')?.doc?.recall || []).filter(r => r && r.fact);
-  return [...hits].sort((a, b) => recallVerdict(a).rank - recallVerdict(b).rank);
-}
-
-/* The alert at the top of the PR: only the hits that no longer hold, or might
- * not. One that still holds is not news, so it waits in Remember. */
-function recallAlertHtml(h) {
-  const hits = recallHits(h);
-  const hot = hits.filter(r => recallVerdict(r).rank < 2);
-  if (!hot.length) return '';
-  const broken = hot.filter(r => r.still_true === 'no').length;
-  const open = hot.length - broken;
-  const plural = n => (n === 1 ? '' : 's');
-  const head = broken
-    ? `${broken} recall hit${plural(broken)} no longer true${open ? ` · ${open} unclear` : ''}`
-    : `${open} recall hit${plural(open)} may no longer be true`;
-  return `<div class="recall-alert band-tone-${broken ? 'red' : 'yellow'}" role="group" aria-label="Recall hits">
-    <span class="recall-alert-mark tone-${broken ? 'red' : 'yellow'}">${oi('alert')}</span>
-    <div class="recall-alert-text">
-      <strong>${esc(head)}</strong>
-      <ul class="recall-alert-list">${hot.map(r => `<li>
-        <span class="tone-${recallVerdict(r).tone}" aria-hidden="true">${recallVerdict(r).mark}</span>
-        <span>${esc(r.fact)}${r.pr ? ` <span class="muted">#${esc(r.pr)}</span>` : ''}</span></li>`).join('')}</ul>
-      <button type="button" class="linkish" data-jump="sect-remember">Why — ${
-        hits.length === 1 ? 'the hit' : `all ${hits.length} hits`} in Remember ↓</button>
-    </div>
-  </div>`;
-}
-
-/* The full list, in Remember. Not collapsible, like Your turn, and like Your
- * turn an empty one is the box with one plain sentence in it (`none`,
- * already escaped). Its tone is the worst verdict in it. */
-function recallBandHtml(h, rows, none) {
-  const tone = rows.length ? recallVerdict(rows[0]).tone : 'muted';
-  return `<section class="band band-recall band-tone-${tone === 'quiet' ? 'muted' : tone}" aria-labelledby="band-recall-h">
-    <div class="band-head">
-      <h4 class="band-h" id="band-recall-h">
-        <span class="chev chev-none" aria-hidden="true"></span>
-        <span class="band-title">Recall hits</span>${ctrHtml(rows.length, plural(rows.length, 'recall hit'), 'band-n ctr')}
-      </h4>
-      <span class="band-why">${esc(`Cards from merged PRs that this PR touches — still true at ${h.sha7}?`)}</span>
-    </div>
-    ${rows.length ? `<div class="rows">${rows.map(recallRowHtml).join('')}</div>`
-      : `<p class="band-clear lrow-quiet">${none}</p>`}
-  </section>`;
-}
-
-function recallRowHtml(r) {
-  const v = recallVerdict(r);
-  const files = recallFiles(r);
-  const sub = [
-    r.kind ? `<span>${esc(r.kind)}</span>` : '',
-    r.pr ? `<span>#${esc(r.pr)}</span>` : '',
-    files.length ? `<span>${files.slice(0, 3).map(f => `<code>${esc(shortFile(f))}</code>`).join(', ')}${
-      files.length > 3 ? esc(` +${files.length - 3}`) : ''}</span>` : '',
-  ].filter(Boolean);
-  return `<div class="srow">
-    <span class="srow-ic tone-${v.tone}" aria-hidden="true">${v.mark}</span>
-    <div class="srow-main">
-      <p class="srow-title">${esc(r.fact)}</p>
-      ${sub.length ? `<div class="row-sub">${sub.join(SUB_DOT)}</div>` : ''}
-      ${r.why ? `<p class="srow-note">${esc(r.why)}</p>` : ''}
-    </div>
-    <span class="badge badge-${v.tone === 'quiet' ? 'quiet' : v.tone}"><span class="sr-only">Still true: </span>${esc(v.word)}</span>
-  </div>`;
-}
-
 /* ---- the panels-only page ----
  *
  * The findings page exists only once the review rail has written findings,
@@ -7306,12 +7147,11 @@ function skillsPageHtml() {
   const read = SKILL_DOCS.has(skillPaths(h).lanes);
   /* No findings yet is the Findings box with one plain sentence in it and no
    * Counter: a review that has not run has no number to draw. */
-  const body = read ? recallAlertHtml(h)
-    + (mine ? '' : sectHtml('review', 'Review', laneBoxHtml({ band: 'pnofind', title: 'Findings',
+  const body = read ? (mine ? '' : sectHtml('review', 'Review', laneBoxHtml({ band: 'pnofind', title: 'Findings',
         tone: 'muted', state: 'Not reviewed', whyHtml: `No findings for
         <code>${esc(h.sha7)}</code> yet — the prep rail hasn't reviewed this head. They open from
         the row's Review button when they land.` })))
-    + summaryHtml(h) + orientHtml(h) + proveHtml(h) + rememberHtml(h) : '';
+    + summaryHtml(h) + orientHtml(h) + proveHtml(h) : '';
   /* My login in this PR's workspace; an unknown workspace knows no login. */
   const me = wsMeta(workspaceOf(pr)).who;
   const head = mine
@@ -7439,9 +7279,7 @@ function mineMenuHtml(row) {
 /* Which band a lane's `next` lands on, once the pass runs it — the kinds
  * skillPaths names, keyed by the skill name pr-lanes writes. The `summary`
  * lane (pr-summary) fires on every PR and lands in the box above Review, not
- * in a section. A `next` with no entry here is skipped everywhere. pr-recall
- * (the `remember` lane) is never run from lanes — its hits are already in
- * Remember — so it has no entry and gets no chip. */
+ * in a section. A `next` with no entry here is skipped everywhere. */
 const LANE_NEXT_SKILL = {
   'pr-summary':   { kind: 'summary',   label: 'Summary' },
   'pr-intent':    { kind: 'intent',    label: 'Intent' },
@@ -8204,20 +8042,6 @@ function wireSkillPanels(scope) {
     ev.stopPropagation();
     view = { ...view, page: 'skills', skillKey: el.dataset.skills };
     render();
-  }));
-  /* The Recall alert's "Why" jumps to the full list in Remember, opening the
-   * section first: sections start closed, and a jump to a folded heading
-   * would land on nothing. */
-  scope.querySelectorAll('[data-jump]').forEach(el => el.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    const target = el.dataset.jump;
-    const sect = /^sect-(.+)$/.exec(target);
-    if (sect && !sectOpen(sect[1])) {
-      COLLAPSED.add(sectKey(sect[1]));
-      rememberBands();
-      render();
-    }
-    document.getElementById(target)?.scrollIntoView({ block: 'start' });
   }));
 }
 
@@ -9744,16 +9568,6 @@ async function composeComment() {
       lucidos.ui.toast(`The drill didn't start — ${String(p.error || 'no thread came back').slice(0, 140)}`,
         'warning', { key: 'drill', durationMs: 8000 });
     }
-  });
-
-  /* A merge became cards in the store, so a recall hit on screen may now have
-   * files to name. Emitted with zero cards too, which re-reads for nothing. */
-  lucidos.sse.on('PrRecallCardsCreated', async () => {
-    const h = currentSkillHead();
-    const lanes = h && skillRead(h, 'lanes')?.doc;
-    if (!lanes) { RECALL_CARDS = null; return; }
-    await loadRecallCards();
-    render();
   });
 
   /* The diagram's colours follow the theme by themselves (CSS variables), but

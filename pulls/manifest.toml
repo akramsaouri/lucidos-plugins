@@ -1,7 +1,7 @@
 id = "pulls"
-version = "0.5.3"
+version = "0.6.0"
 name = "Pulls"
-description = "Every pull request that's on you, in one place: what's blocking your own PRs (conflicts, comments, red CI, re-requests) and what's waiting for your review, with a read-only multi-agent review already prepped for each PR you're asked to review. Buttons resolve conflicts, ask a coding agent about a PR, quiz you on it and open it in your browser, and merged PRs you reviewed become recall cards. Setup asks for your GitHub login and the repos to watch, and offers the cron schedules for the PR watch and the status, queue and recall sweeps on your own cadence. Includes the Pulls Home widget."
+description = "Every pull request that's on you, in one place: what's blocking your own PRs (conflicts, comments, red CI, re-requests) and what's waiting for your review, with a read-only multi-agent review already prepped for each PR you're asked to review. Buttons resolve conflicts, ask a coding agent about a PR, quiz you on it and open it in your browser. Setup asks for your GitHub login and the repos to watch, and offers the cron schedules for the PR watch and the status and queue sweeps on your own cadence. Includes the Pulls Home widget."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/pulls"
 engine = ">=0.52.1"
 categories = ["developer-tools", "productivity"]
@@ -11,7 +11,7 @@ setup = """
 **Every run starts with "Check the engine resolves" below.**
 
 **Already running Pulls?** After that check, if `artifacts/review-cockpit/config.json` exists and
-`python3 data/scripts/pulls/pulls_config.py` passes, and the four schedules in step 3 exist (or the user
+`python3 data/scripts/pulls/pulls_config.py` passes, and the three schedules in step 3 exist (or the user
 declined them in an earlier run, per the `PluginSetupCompleted` record), nothing needs redoing: tell the user
 what changed in one line, run step 4's skill check and step 6's proof, and stop. If only some of it is there,
 say what is in place and do only the rest. Never ask again for what the config already answers, and keep every
@@ -34,11 +34,15 @@ explain the rails if the user asks how something works. All Pulls state lives un
 
 - These exist in `data/`: `scripts/pulls/pulls_config.py`,
   `scripts/pulls/harness/review-prep.js` (reference only), `triggers/review-prep-work-prs/scripts/detect.py`,
-  `.../queue.py`, `.../mine.py`, `triggers/pr-recall-merge-watch/scripts/detect.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
-- In `lucidos triggers list`, the ten Pulls triggers that ship with this plugin are live, and exactly one
+  `.../queue.py`, `.../mine.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
+- In `lucidos triggers list`, the nine Pulls triggers that ship with this plugin are live, and exactly one
   trigger answers each of `ReviewPrepRequested`, `OwnPrPrepRequested`, `ReviewPrepManualRequested`,
   `PrStatusRefreshRequested`, `PrOpenRequested`, `PrConflictResolutionRequested`,
-  `PrConflictResolutionFinished`, `PrRecallRequested`, `PrCheckAnswersSubmitted`, `PrDrillRequested`.
+  `PrConflictResolutionFinished`, `PrCheckAnswersSubmitted`, `PrDrillRequested`.
+- **Updating from 0.5.x or earlier:** PR recall is gone: the "PR recall - cards on merge" trigger and
+  `triggers/pr-recall-merge-watch/scripts/detect.py` no longer ship, and nothing answers `PrRecallRequested`.
+  If a workspace cron still runs that script ("PR recall - merge watch"), tell the user it is unused and they
+  can delete it; don't repoint or delete it yourself. `artifacts/pr-recall/` is no longer read.
 - **Updating from 0.4.x or earlier:** the "Ask about a PR on demand" trigger is gone. Ask / Discuss in the app
   now opens a new Claude Code thread on the PR's repo with the question prefilled, and the user presses Send.
   Nothing answers `ReviewQuestionAsked` any more; if a hand-made trigger in this workspace still does, tell the
@@ -99,7 +103,6 @@ shipped scripts. Offer them together with the cadence the rails were built aroun
 | Review prep - PR watch | `triggers/review-prep-work-prs/scripts/detect.py` | hourly 05-21 on weekdays, 09-21 at weekends: `0 0 5-21 * * 1-5`, `0 0 9-21 * * 6,0` |
 | Review queue sweep | `triggers/review-prep-work-prs/scripts/queue.py` | `0 45 4 * * 1-5`, `0 0 6-21 * * 1-5`, `0 0 9-21 * * 6,0` |
 | My PR status sweep | `triggers/review-prep-work-prs/scripts/mine.py` | same as the queue sweep |
-| PR recall - merge watch | `triggers/pr-recall-merge-watch/scripts/detect.py` | `0 17 8-22 * * *` |
 
 Set `app_id: "review-cockpit"` on each. The PR watch is what queues review prep, each a ~40-minute multi-agent
 review, so say that a lighter cadence costs less. Without the status and queue sweeps Pulls only updates on its
@@ -108,10 +111,9 @@ Refresh button. **Never create a trigger that answers one of the events the ship
 ## 4. Claude Code skills and the deep review
 
 The rails run Claude Code skills from the pr-understanding set in the skillz marketplace: check that Claude
-Code has `pr-lanes`, `pr-summary`, `pr-intent`, `pr-story`, `pr-behaviour`, `pr-check` and `pr-recall` (with its
-`store.py`), either in `~/.claude/skills/` or from an installed skillz plugin. Report any that are missing by
-name, and say which rails stay empty without them: no lanes panels or quizzes without pr-lanes and pr-check, no
-Summary on a PR's page without pr-summary, no recall cards without pr-recall. Don't install them yourself.
+Code has `pr-lanes`, `pr-summary`, `pr-intent`, `pr-story`, `pr-behaviour` and `pr-check`, either in
+`~/.claude/skills/` or from an installed skillz plugin. Report any that are missing by name, and say which rails stay empty without them: no lanes panels or quizzes without pr-lanes and pr-check, no
+Summary on a PR's page without pr-summary. Don't install them yourself.
 
 The deep review runs as plain `Agent` subagent phases (Scope, Find, Verify, Sweep, Synthesize), described
 in `knowhow/review-prep-rail/agent-phases.md`. It needs no `Workflow` tool, no file in `~/.claude/workflows/`
@@ -128,8 +130,8 @@ reference for the phase prompts and return shapes; don't install it anywhere.
 
 If Settings → Permissions → Command safety is on (ask the user if you can't tell), unattended rails can only
 run `gh` with a `Bash(gh:*)` program grant on the trigger. The triggers that need it are Review prep - PRs,
-Own PR prep, Resolve PR conflicts on demand, PR check - grade answers, PR check - drill and PR recall cards on
-merge. Only the user can approve a grant: either they answer **Always allow** on the permission card the first
+Own PR prep, Resolve PR conflicts on demand, PR check - grade answers and PR check - drill.
+Only the user can approve a grant: either they answer **Always allow** on the permission card the first
 run raises, or you ask ahead with `lucidos ask-permission grant-trigger-programs --trigger <id> --program
 "Bash(gh:*)" --reason "<why>"` for each trigger and put the printed request id on a question card. Never
 widen it past `Bash(gh:*)`. If command safety is off, say nothing about grants.
