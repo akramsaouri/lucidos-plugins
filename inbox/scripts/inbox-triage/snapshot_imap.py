@@ -14,15 +14,10 @@ Observed in a live workspace: one `read_emails(limit=50)` against Exchange Onlin
 cleared the unread state of all 50 fetched messages, 13 of them genuine unreads,
 which had to be restored by hand with `STORE -FLAGS \Seen`.
 
-This script fetches the same data without the side effect:
-
-  * INBOX is opened with EXAMINE (``readonly=True``), so the server is not
-    permitted to change a flag at all.
-  * Bodies are fetched with ``BODY.PEEK[]``, the IMAP-level way of saying "do not
-    set \Seen".
-
-Both belts are deliberate. EXAMINE alone would do, but a later edit that needs
-read-write for some other reason must not silently start eating unread state.
+This script fetches the same data without the side effect, through the engine's
+mailbox broker (`lucidos mail`, see mail_broker.py): `sync` lists the newest
+summaries and `read` returns each raw message, and neither changes a flag. The
+broker holds the password or OAuth token; this script never sees one.
 
 The run then works entirely off the snapshot: rules, AI categorization, the
 notified ledger and the output file all read `body_text` / `body_html` from the
@@ -35,27 +30,14 @@ Usage
 
 Config
 ------
-Reads the account block from `artifacts/email-triage/config.json`. The block needs:
+Reads the account block from `artifacts/email-triage/config.json`. `--account`
+must also name an email account configured in the engine (password or OAuth);
+that is where the broker finds the server and the credential. The block needs:
 
     {
       "name": "Outlook",
-      "slug": "outlook",
-      "address": "someone@example.com",
-      "fetch": "imap-peek",
-      "imap_host": "outlook.office365.com",
-      "imap_port": 993,                 // optional, defaults to 993
-      "oauth_provider": "microsoft"     // optional; omit for password auth
+      "slug": "outlook"                 // optional, defaults to the name slugged
     }
-
-Auth resolves in this order, from environment variables the engine injects into
-every subprocess it spawns:
-
-  1. `oauth_provider` set  -> XOAUTH2 with `OAUTH_<PROVIDER>_ACCESS_TOKEN`
-     (auto-refreshed by the engine).
-  2. otherwise             -> LOGIN with `CRED_<NAME>_PASSWORD` (password-type
-     credential) or `CRED_<NAME>` (single-value), where `<NAME>` is
-     `credential` on the account block, else the account name uppercased with
-     non-alphanumerics turned into underscores.
 
 Output
 ------
@@ -71,14 +53,15 @@ import argparse
 import email
 import email.header
 import email.utils
-import imaplib
 import json
 import os
 import re
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mail_broker import BrokerError, read, summaries  # noqa: E402
 
 CONFIG_PATH = Path("data/artifacts/email-triage/config.json")
 OUT_DIR = Path("data/artifacts/email-triage")
@@ -102,36 +85,6 @@ def load_account(name: str) -> dict:
             return account
     known = ", ".join(a.get("name", "?") for a in accounts)
     raise SystemExit(f"no account named {name!r} in {CONFIG_PATH} (have: {known})")
-
-
-def env_key(value: str) -> str:
-    return re.sub(r"[^A-Z0-9]+", "_", value.upper()).strip("_")
-
-
-def authenticate(conn: imaplib.IMAP4_SSL, account: dict) -> None:
-    address = account.get("address")
-    if not address:
-        raise SystemExit(f"account {account.get('name')!r} has no 'address'")
-
-    provider = account.get("oauth_provider")
-    if provider:
-        var = f"OAUTH_{env_key(provider)}_ACCESS_TOKEN"
-        token = os.environ.get(var)
-        if not token:
-            raise SystemExit(f"{var} missing — is the {provider} OAuth account connected?")
-        blob = f"user={address}\x01auth=Bearer {token}\x01\x01".encode()
-        conn.authenticate("XOAUTH2", lambda _: blob)
-        return
-
-    name = account.get("credential") or account.get("name", "")
-    base = f"CRED_{env_key(name)}"
-    password = os.environ.get(f"{base}_PASSWORD") or os.environ.get(base)
-    if not password:
-        raise SystemExit(
-            f"{base}_PASSWORD (or {base}) missing — add the credential, or set "
-            f"'oauth_provider' on the account block for XOAUTH2."
-        )
-    conn.login(os.environ.get(f"{base}_USERNAME", address), password)
 
 
 def decode_header(value: str | None) -> str:
@@ -191,7 +144,7 @@ def strip_html(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def parse_date(msg, meta: bytes) -> str:
+def parse_date(msg, internal_date: str | None) -> str:
     raw = msg.get("Date")
     if raw:
         try:
@@ -202,67 +155,45 @@ def parse_date(msg, meta: bytes) -> str:
                 return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         except (TypeError, ValueError):
             pass
-    if b"INTERNALDATE" in meta:
-        parsed = imaplib.Internaldate2tuple(meta)
-        if parsed:
-            return (datetime.fromtimestamp(time.mktime(parsed), tz=timezone.utc)
+    if internal_date:
+        try:
+            return (datetime.fromisoformat(internal_date).astimezone(timezone.utc)
                     .isoformat().replace("+00:00", "Z"))
+        except ValueError:
+            pass
     return ""
 
 
 def fetch_snapshot(account: dict, limit: int) -> list[dict]:
-    host = account.get("imap_host")
-    if not host:
-        raise SystemExit(f"account {account.get('name')!r} has no 'imap_host'")
-
-    conn = imaplib.IMAP4_SSL(host, int(account.get("imap_port", 993)))
+    name = account["name"]
     try:
-        authenticate(conn, account)
+        found, validity = summaries(name, "INBOX", limit)
+    except BrokerError as e:
+        raise SystemExit(f"mailbox broker could not list INBOX for {name!r}: {e}")
 
-        # EXAMINE, not SELECT: the server may not change a single flag while we read.
-        conn.select("INBOX", readonly=True)
-
-        typ, data = conn.uid("SEARCH", None, "ALL")
-        if typ != "OK":
-            raise SystemExit(f"IMAP SEARCH failed: {typ} {data!r}")
-        uids = data[0].split()[-limit:]
-
-        messages: list[dict] = []
-        for uid in reversed(uids):  # newest first
-            # BODY.PEEK[] — the whole point of this script. Never BODY[] / RFC822.
-            typ, resp = conn.uid("FETCH", uid, "(UID FLAGS INTERNALDATE BODY.PEEK[])")
-            if typ != "OK" or not resp or resp[0] is None:
-                continue
-            meta, raw = b"", b""
-            for item in resp:
-                if isinstance(item, tuple):
-                    meta += item[0]
-                    raw = item[1]
-                elif isinstance(item, bytes):
-                    meta += item
-            msg = email.message_from_bytes(raw)
-
-            flags = imaplib.ParseFlags(meta) or ()
-            from_name, from_addr = email.utils.parseaddr(msg.get("From", ""))
-            text, html = extract_bodies(msg)
-
-            messages.append({
-                "uid": int(uid),
-                "from_name": decode_header(from_name) or from_addr or "(unknown)",
-                "from_addr": from_addr,
-                "subject": decode_header(msg.get("Subject")),
-                "date": parse_date(msg, meta),
-                "preview": (text or strip_html(html))[:PREVIEW_CHARS].strip(),
-                "unread": b"\\Seen" not in flags,
-                "body_text": text[:MAX_TEXT],
-                "body_html": html[:MAX_HTML],
-            })
-        return messages
-    finally:
+    messages: list[dict] = []
+    for s in found:  # the broker pages newest first
         try:
-            conn.logout()
-        except Exception:
-            pass
+            msg, meta = read(name, "INBOX", f"uid:{validity}:{s['uid']}")
+        except BrokerError as e:
+            if not e.not_found:
+                raise SystemExit(f"mailbox broker could not read INBOX uid {s['uid']} for {name!r}: {e}")
+            continue  # expunged since the listing
+        from_name, from_addr = email.utils.parseaddr(msg.get("From", ""))
+        text, html = extract_bodies(msg)
+
+        messages.append({
+            "uid": int(s["uid"]),
+            "from_name": decode_header(from_name) or from_addr or "(unknown)",
+            "from_addr": from_addr,
+            "subject": decode_header(msg.get("Subject")),
+            "date": parse_date(msg, meta.get("internal_date")),
+            "preview": (text or strip_html(html))[:PREVIEW_CHARS].strip(),
+            "unread": "Seen" not in s.get("flags", []),
+            "body_text": text[:MAX_TEXT],
+            "body_html": html[:MAX_HTML],
+        })
+    return messages
 
 
 def main() -> int:

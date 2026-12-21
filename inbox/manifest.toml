@@ -1,5 +1,5 @@
 id = "inbox"
-version = "1.2.1"
+version = "1.3.0"
 name = "Inbox"
 description = "A smart inbox for all your mailboxes, with triage built in: your rules first, then AI, sort each mailbox on a schedule, and what needs you sits apart from the rest with the reason it was kept. A retro re-checks what triage cleared and brings back what you'd want. Install Inbox, that's all: setup connects your mailboxes and schedules triage."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/inbox"
@@ -7,8 +7,8 @@ engine = ">=0.48.0"
 categories = ["productivity", "communication", "automation"]
 icon = "media/icon.svg"
 screenshots = ["media/list.png", "media/all-inboxes.png", "media/reply.png", "media/triage.png"]
-setup_revision = 4
-setup_reason = "Inbox 1.2.0 names each IMAP account's credential where the engine finds it, so the IMAP bridge can log in, and checks for triggers made before Inbox that would fire twice."
+setup_revision = 5
+setup_reason = "Inbox 1.3.0 reads IMAP mail through the engine's mail broker, so IMAP accounts no longer need credential files. Setup checks each one's name matches."
 
 setup = """
 **Every run starts with "Check the engine resolves" below**, even when nothing else needs doing.
@@ -20,17 +20,21 @@ line and stop. If only some of it is there (an earlier setup stopped partway), t
 the user what is already in place and that you're doing only the rest. Skip steps 1-5 for an account already in
 `config.json` with its cron, run step 6 only for Gmail accounts with no recorded proxy, and skip every other step
 whose answer is already in the settings. **One exception: when the settings have no `retro` key, ask step 11 (the
-triage retro) before you stop**, even when everything else is in place. **And on every run, do "Credentials for
-IMAP accounts", "Triggers that would fire twice" and "Settings from an older Inbox" below before you stop**:
+triage retro) before you stop**, even when everything else is in place. **And on every run, do "IMAP accounts
+and the mail broker", "Triggers that would fire twice" and "Settings from an older Inbox" below before you stop**:
 each checks what is there and changes nothing when it is already right. Do the same when the settings file is missing but a
 `data/config/apis.json` proxy already passes step 6's check for some accounts: record those and carry on from
 there. Never ask again for what `config.json` or the settings already answer.
 
-- **Updating to 1.2.0:** The engine hands a script a credential only when a file names it, and the IMAP
-  bridge and triage helpers read each account's password by a name from `config.json`, so on current engines
-  they could not log in. Run "Credentials for IMAP accounts", which writes the names where the engine finds
-  them. Then run "Triggers that would fire twice" and "Settings from an older Inbox". Nothing else changed in
-  setup.
+- **Updating to 1.3.0:** Current engines no longer hand stored credentials to scripts, so the IMAP bridge and
+  the triage helpers now reach every `"fetch": "imap"` and `"fetch": "imap-peek"` mailbox through the engine's
+  mail broker (`lucidos mail`), which holds the password itself. Run "IMAP accounts and the mail broker" below.
+  The `imap_credentials.py` files setup wrote before (`data/apps/inbox/scripts/imap_credentials.py` and
+  `data/scripts/inbox-triage/imap_credentials.py`) and every `credential_env` key in `config.json` do nothing
+  any more: offer to delete them, and delete them once the user agrees. Tell the user that replying from Inbox
+  on an IMAP account is unsupported for now (the broker's send needs a chat thread to confirm in): Inbox says
+  so and keeps the draft, and they can reply from a Lucidos chat instead. Gmail replies are unchanged. Then
+  run "Triggers that would fire twice" and "Settings from an older Inbox". Nothing else changed in setup.
 - **Updating to 1.1.0:** Inbox adds the triage retro, which goes back over the mail triage archived or trashed,
   restores what the user would want to see and suggests rule changes. After the engine check, ask step 11 if the
   settings have no `retro` key, and do nothing else that is already in place. From this release triage logs every
@@ -91,18 +95,19 @@ Per account the user wants triaged:
    `config.json`; don't redo one that's connected.
 
    Set the account's fetch path: a Gmail account gets `"fetch": "gmail-api"` and its `"oauth_provider"`; an
-   Outlook/Exchange, Fastmail or self-hosted account gets `"fetch": "imap-peek"` with `"imap_host"` (and
-   `"oauth_provider"` when it uses OAuth), which snapshots the inbox with `BODY.PEEK[]`.
+   Outlook/Exchange, Fastmail or self-hosted account connected over OAuth gets `"fetch": "imap-peek"`, which
+   snapshots the inbox through the engine's mail broker without marking anything read.
 
    **A mailbox with no API and no OAuth** (only an IMAP host and a password) gets `"fetch": "imap"`. Connect it
-   in three steps:
-   1. `configure_email` with the provider's IMAP/SMTP hosts and the password. That stores the password as a
-      credential, injected as a `CRED_<NAME>` env var.
-   2. In the account's block in `artifacts/email-triage/config.json`, set `"fetch": "imap"` and add
-      `"imap": {"host", "port", "ssl", "username"}` (username defaults to the address).
-   3. Set `"credential_env"` in that block to the credential's env var *name*: list the names, never the values,
-      with `lucidos credentials list`.
-   4. Add that name to the credential files ("Credentials for IMAP accounts" below), or the helper can't log in.
+   in two steps:
+   1. `configure_email` with the provider's IMAP/SMTP hosts and the password. The engine keeps the host and the
+      password; no script ever sees them.
+   2. In the account's block in `artifacts/email-triage/config.json`, set `"fetch": "imap"`. The block's `imap`
+      object is optional and holds only folder fallbacks (`mailbox`, `trash_folder`, `archive_folder`).
+
+   **The account's key in `config.json` must be exactly its name in the engine's email account settings**, for
+   `imap` and `imap-peek` alike: the helpers call `lucidos mail <verb> --account "<key>"`, and the broker finds
+   the mailbox by that name. Pick the `config.json` key to match the name you gave `configure_email`.
 
    Check it with `python data/scripts/inbox-triage/imap_helper.py list --account "<name>"`, which is read-only.
    The "IMAP Accounts" section of `knowhow/inbox-triage.md` has the full schema and commands.
@@ -159,41 +164,34 @@ Per account the user wants triaged:
    user which accounts are still unwired and that re-running Inbox's setup picks up only those.
 
 7. **Each IMAP account** (`"fetch": "imap"`) goes through the "Inbox — IMAP bridge" trigger this plugin
-   registered at install. Confirm it is live and unpaused in `lucidos triggers list`. Check that the account's
-   `imap` block names a `credential_env` that exists: list the names with `lucidos credentials list`, which
-   never prints a value, and that "Credentials for IMAP accounts" below lists it. Replies go out over SMTP with the same username and password. The bridge assumes SMTP at
-   `smtp.<domain>` when the IMAP host is `imap.<domain>`, and the IMAP host itself otherwise, on port 465. If the
-   provider differs, add `smtp_host` (and `smtp_port`; 587 means STARTTLS) to that `imap` block. To prove it
-   works, run
+   registered at install. Confirm it is live and unpaused in `lucidos triggers list`, and that "IMAP accounts
+   and the mail broker" below passed for the account. Replying from Inbox isn't supported for IMAP accounts
+   yet: the broker's send needs a chat thread to confirm in, which the bridge trigger doesn't have, so Inbox
+   says so and keeps the draft. Tell the user they can reply from a Lucidos chat. To prove it works, run
    `lucidos events emit InboxImapSyncRequested --payload '{"summary": "Inbox setup check", "account": "<name>", "request_id": "setup-check-<name>"}'`
    and look for an `InboxImapResult` with `ok: true` for that account. On `ok: false`, its `error` says what to
    fix. (A sync is the only request an agent can make: writes and sends are honoured only from the Inbox app, so
    don't test those from here.)
 
 8. **Accounts Inbox can't read yet** (`"fetch": "imap-peek"`, OAuth IMAP such as Outlook): tell the user they
-   are triaged as usual and show in the sidebar with the reason. Their triage needs only "Credentials for IMAP
-   accounts" below.
+   are triaged as usual and show in the sidebar with the reason. Their triage needs only "IMAP accounts and the
+   mail broker" below.
 
-## Credentials for IMAP accounts
+## IMAP accounts and the mail broker
 
-The engine hands a script a credential only when the script, or a `.py` file beside it, names it. The IMAP
-bridge and the triage helpers read each account's password by the name in its `config.json` block, which no
-shipped file can know, so two workspace files name them. Inbox doesn't ship them, so updates leave them alone.
+The IMAP bridge and the triage helpers never hold a password. Every mailbox call goes through the engine's mail
+broker, `lucidos mail <verb> --account "<name>"`, and `<name>` is the account's key in
+`artifacts/email-triage/config.json`. So each `"fetch": "imap"` and `"fetch": "imap-peek"` account in
+`config.json` must also be an email account configured in the engine under exactly that name.
 
-Collect the names from `artifacts/email-triage/config.json`: every `"fetch": "imap"` account's
-`imap.credential_env`, and for every `"fetch": "imap-peek"` account `OAUTH_<PROVIDER>_ACCESS_TOKEN` (its
-`oauth_provider`, upper-cased, with `-` as `_`) or, with no `oauth_provider`, the `CRED_<NAME>` its password is
-stored under. Check each against `lucidos credentials list`, and tell the user about any that doesn't exist.
-
-Then make each of these files hold exactly one line, `# lucidos-credentials: ` and the names, space-separated
-and sorted:
-
-- `data/apps/inbox/scripts/imap_credentials.py`, beside the IMAP bridge (only `"fetch": "imap"` names)
-- `data/scripts/inbox-triage/imap_credentials.py`, beside the triage helpers (every name above)
-
-Write a file only when its line differs, and never with a credential's value. With no IMAP or imap-peek
-accounts, write neither. When an `"imap"` account exists, prove the bridge can log in: emit the sync in step 7
-and look for `ok: true`.
+For each such account, run `lucidos mail sync --account "<key>" --folder INBOX --limit 1`, which only lists
+and changes no flag. If it fails because no engine account has that name, compare the configured accounts with
+the `config.json` keys: when one plainly matches under another name, ask the user whether to rename the
+`config.json` key to it (keep every key in the block, and update the account's cron trigger if its text names
+the old key);
+when none matches, connect it with `configure_email` under the key's name. Report any other broker error to the
+user as it reads. With no IMAP or imap-peek accounts, there is nothing to check. When an `"imap"` account
+exists, prove the bridge works end to end: emit the sync in step 7 and look for `ok: true`.
 
 ## Triggers that would fire twice
 
