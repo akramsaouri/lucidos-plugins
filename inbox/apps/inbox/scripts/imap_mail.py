@@ -1,34 +1,37 @@
 #!/usr/bin/env python3
-r"""IMAP helpers for the Inbox bridge (imap_bridge.py, beside this file).
+"""Mailbox helpers for the Inbox bridge (imap_bridge.py, beside this file).
 
-Never marks mail read as a side effect: callers open folders read-only to
-browse and fetch with BODY.PEEK. Messages are addressed by their Message-ID
-header (stable across sessions and folder moves) and resolved to a UID inside
-the same session, just before a write.
+Every mailbox operation goes through the engine's mailbox broker, `lucidos mail`: the engine holds the
+password and talks IMAP itself, and this script never sees a credential. `--account` is the account's name,
+which is both its key in triage's data/artifacts/email-triage/config.json and its name in the engine's email
+account settings.
 
-Connection settings come from the account's block in triage's
-data/artifacts/email-triage/config.json, the same `"fetch": "imap"` schema its
-own scripts/inbox-triage/imap_helper.py reads:
+Never marks mail read as a side effect: `sync`, `find` and `read` leave flags alone. Messages are addressed by
+their Message-ID header (stable across sessions and folder moves) and resolved to a UID pinned to its folder's
+UIDVALIDITY just before a write. A message with no Message-ID gets `uid:<uid_validity>:<uid>`, good only until
+the server renumbers the folder (then the broker refuses it rather than guess).
 
-  "imap": {"host", "port", "ssl", "username", "credential_env", "mailbox",
-           "trash_folder", "archive_folder", "sent_folder", "smtp_host", "smtp_port"}
-
-`host` and `credential_env` are required. `username` defaults to the account's
-`address`, `port` to 993 (143 with `"ssl": false`, which means STARTTLS: the
-password is never sent in the clear). The folder names are fallbacks for a
-server that flags no RFC 6154 special-use folder.
+From the account's `imap` block only the folder fallbacks are read: `mailbox` (default INBOX), and
+`archive_folder` / `trash_folder` for a server that flags no RFC 6154 special-use folder.
 """
-import imaplib, json, os, re
+import base64, json, os, re, subprocess
 from email.header import decode_header, make_header
 
 ROOT = os.environ.get("LUCIDOS_WORKSPACE") or os.getcwd()
 CONFIG = os.path.join(ROOT, "data", "artifacts", "email-triage", "config.json")
-# RFC 6154 special-use flags, and the names servers use when they send none.
-SPECIAL_FLAGS = {"\\archive": "archive", "\\sent": "sent", "\\drafts": "drafts", "\\junk": "junk", "\\trash": "trash"}
+MAX_PAGE = 100  # the broker's page cap
+# RFC 6154 special-use attributes, and the names servers use when they send none.
+SPECIAL_ATTRS = {"archive": "archive", "sent": "sent", "drafts": "drafts", "junk": "junk", "trash": "trash"}
 SPECIAL_NAMES = {"archive": "archive", "sent": "sent", "sent items": "sent", "sent messages": "sent", "drafts": "drafts",
                  "spam": "junk", "junk": "junk", "trash": "trash", "deleted items": "trash", "deleted messages": "trash"}
-FALLBACK = {"archive": ("archive_folder", "Archive"), "trash": ("trash_folder", "Trash"), "sent": ("sent_folder", "Sent")}
-LIST_RE = re.compile(r'^\((?P<flags>[^)]*)\) (?P<delim>"(?:[^"\\]|\\.)*"|NIL) (?P<name>.*)$', re.I)
+FALLBACK = {"archive": ("archive_folder", "Archive"), "trash": ("trash_folder", "Trash")}
+
+
+class BrokerError(RuntimeError):
+    @property
+    def not_found(self):
+        """The message is not in the folder, as opposed to a broker, auth or network failure."""
+        return "not found" in str(self).lower()
 
 
 def accounts():
@@ -40,44 +43,115 @@ def accounts():
 
 
 def imap_accounts():
-    """Names of the accounts the bridge serves: password IMAP, `"fetch": "imap"`."""
+    """Names of the accounts the bridge serves: `"fetch": "imap"`."""
     return [n for n, b in accounts().items() if isinstance(b, dict) and b.get("fetch") == "imap"]
 
 
 def settings(name):
-    """(block, imap settings) for one account, with defaults filled in. Raises ValueError naming what is missing."""
+    """The account's `imap` block (folder fallbacks only). Raises ValueError for an unknown or non-IMAP account."""
     block = accounts().get(name)
     if not isinstance(block, dict):
         raise ValueError(f"no account {name!r} in the triage config")
     if block.get("fetch") != "imap":
         raise ValueError(f"{name!r} is not an IMAP account (fetch is {block.get('fetch')!r})")
-    c = dict(block.get("imap") or {})
-    c.setdefault("username", block.get("address"))
-    c.setdefault("credential_env", block.get("credential_env"))  # tolerate it beside `imap` rather than inside
-    missing = [k for k in ("host", "username", "credential_env") if not c.get(k)]
-    if missing:
-        raise ValueError(f"{name}: missing IMAP setting(s) {', '.join(missing)} in its `imap` block")
-    return block, c
+    return dict(block.get("imap") or {})
 
 
-def password(c):
-    pw = os.environ.get(c["credential_env"])
-    if not pw:
-        raise KeyError(c["credential_env"])
-    return pw
+def mail(verb, account, *args):
+    """One `lucidos mail` call -> its JSON. A nonzero exit raises BrokerError, never an empty result."""
+    try:
+        r = subprocess.run(["lucidos", "mail", verb, "--account", account, *args],
+                           capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise BrokerError(f"lucidos mail {verb} timed out")
+    if r.returncode != 0:
+        raise BrokerError((r.stderr or r.stdout).strip()[:400] or f"lucidos mail {verb} exited {r.returncode}")
+    return json.loads(r.stdout)
 
 
-def connect(name):
-    """Log in to one account -> (M, imap settings, block)."""
-    block, c = settings(name)
-    pw = password(c)
-    if c.get("ssl", True):
-        M = imaplib.IMAP4_SSL(c["host"], int(c.get("port", 993)))
-    else:
-        M = imaplib.IMAP4(c["host"], int(c.get("port", 143)))
-        M.starttls()
-    M.login(c["username"], pw)
-    return M, c, block
+def uid_identity(uid, uid_validity):
+    return json.dumps({"kind": "uid", "uid": int(uid), "uid_validity": int(uid_validity)})
+
+
+def msg_id(summary, uid_validity):
+    """Stable id for a broker summary: its Message-ID in angle brackets, else an epoch-pinned UID."""
+    mid = (summary.get("message_id") or "").strip()
+    if mid:
+        return mid if mid.startswith("<") else f"<{mid}>"
+    return f"uid:{uid_validity}:{summary['uid']}"
+
+
+def summaries(account, folder, limit, search="UNDELETED"):
+    """Newest `limit` summaries in `folder`, newest first, plus the folder's uid_validity."""
+    out, before, validity = [], None, None
+    while len(out) < limit:
+        args = ["--folder", folder, "--limit", str(min(MAX_PAGE, limit - len(out))), "--search", search]
+        if before is not None:
+            args += ["--before-uid", str(before), "--uid-validity", str(validity)]
+        page = mail("sync", account, *args)
+        validity = page["uid_validity"]
+        out += page.get("messages") or []
+        before = page.get("next_before_uid")
+        if before is None:
+            break
+    return out[:limit], validity
+
+
+def resolve(account, folder, ident):
+    """The `--message` identity (UID + UIDVALIDITY) of `ident` in `folder` right now, or None if it isn't there.
+    A Message-ID is searched for and the newest exact match wins; a `uid:` id is taken as it stands."""
+    if ident.startswith("uid:"):
+        parts = ident.split(":")
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+            raise BrokerError(f"{ident!r}: a UID id needs its folder epoch (uid:<uid_validity>:<uid>); resync")
+        return uid_identity(parts[2], parts[1])
+    bare = ident.strip().strip("<>")
+    if not bare or re.search(r'[\x00-\x1f"\\]', bare):
+        raise BrokerError(f"{ident!r} is not a usable Message-ID")
+    page = mail("find", account, "--folder", folder, "--search", f'HEADER Message-ID "{bare}"', "--limit", "20")
+    hits = [m for m in page.get("messages") or [] if (m.get("message_id") or "").strip().strip("<>") == bare]
+    if not hits:
+        return None
+    return uid_identity(max(int(m["uid"]) for m in hits), page["uid_validity"])
+
+
+def attachment(account, folder, identity, index):
+    """Bytes of one attachment, by its zero-based index in `read`'s list."""
+    d = mail("attachment", account, "--folder", folder, "--message", identity, "--index", str(index))
+    for k in ("data_base64", "base64", "content_base64", "data", "content"):
+        if isinstance(d.get(k), str):
+            return base64.b64decode(d[k])
+    inner = d.get("attachment")
+    if isinstance(inner, dict):
+        for k in ("data_base64", "base64", "content_base64", "data", "content"):
+            if isinstance(inner.get(k), str):
+                return base64.b64decode(inner[k])
+    raise BrokerError("the broker's attachment answer carries no base64 data")
+
+
+def folder_attrs(f):
+    """A broker folder's attributes, normalized to `\\Name` (`Extension("\\\\HasNoChildren")` -> `\\HasNoChildren`)."""
+    out = []
+    for a in f.get("attributes") or []:
+        mm = re.match(r'^Extension\("(.*)"\)$', a)
+        name = (mm.group(1) if mm else a).replace("\\\\", "\\").lstrip("\\")
+        if name:
+            out.append("\\" + name)
+    return out
+
+
+def special_of(attrs, leaf):
+    low = {a.lstrip("\\").lower() for a in attrs}
+    return next((SPECIAL_ATTRS[a] for a in low if a in SPECIAL_ATTRS), "") or SPECIAL_NAMES.get(leaf.lower(), "")
+
+
+def special_folder(folders, c, role):
+    """The folder flagged for `role` (archive | trash), else the configured name, else the common default."""
+    for f in folders:
+        if role in {a.lstrip("\\").lower() for a in folder_attrs(f)}:
+            return f["name"]
+    key, default = FALLBACK[role]
+    return c.get(key) or default
 
 
 def hdr(v):
@@ -105,75 +179,3 @@ def text_of(msg, limit=None):
                 html = re.sub(r"<[^>]+>", " ", t)
     t = re.sub(r"\s+", " ", plain or html or "").strip()
     return t[:limit] if limit else t
-
-
-def quoted(s):
-    """Quote an IMAP string argument; imaplib passes arguments through raw."""
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def check(res, what):
-    typ, d = res
-    if typ != "OK":
-        raise RuntimeError(f"{what}: {typ} {d}")
-    return d
-
-
-def caps_of(M):
-    """Post-login capabilities. imaplib's M.capabilities is the PRE-auth list and login() never refreshes it,
-    and some servers (Dovecot among them) only advertise MOVE and UIDPLUS after authentication."""
-    typ, d = M.capability()
-    return set(d[0].decode().upper().split()) if typ == "OK" and d and d[0] else set()
-
-
-def unquote(s):
-    s = s.strip()
-    if len(s) >= 2 and s[0] == s[-1] == '"':
-        return re.sub(r'\\(.)', r'\1', s[1:-1])
-    return s
-
-
-def list_raw(M):
-    """IMAP LIST -> [(path, flags, delim)], wire names (modified UTF-7) as the server sent them."""
-    out = []
-    for raw in check(M.list(), "LIST") or []:
-        if raw is None:
-            continue
-        literal = None
-        if isinstance(raw, tuple):  # a name sent as a literal: (b'(\\HasNoChildren) "/" {7}', b'Projets')
-            raw, literal = raw[0], raw[1]
-        mm = LIST_RE.match(raw.decode("utf-8", "replace").strip())
-        if not mm:
-            continue
-        delim = None if mm.group("delim").upper() == "NIL" else unquote(mm.group("delim"))
-        path = literal.decode("utf-8", "replace") if literal is not None else unquote(re.sub(r"\{\d+\}$", "", mm.group("name")))
-        if path:
-            out.append((path, mm.group("flags").split(), delim))
-    return out
-
-
-def special_of(flags, leaf):
-    low = {f.lower() for f in flags}
-    return next((SPECIAL_FLAGS[f] for f in low if f in SPECIAL_FLAGS), "") or SPECIAL_NAMES.get(leaf.lower(), "")
-
-
-def special_folder(M, c, role):
-    """The folder flagged for `role` (archive | trash | sent), else the configured name, else the common default."""
-    flag = "\\" + role
-    for path, flags, _ in list_raw(M):
-        if flag in {f.lower() for f in flags}:
-            return path
-    key, default = FALLBACK[role]
-    return c.get(key) or default
-
-
-def move(M, caps, uid, dest):
-    if "MOVE" in caps:
-        check(M.uid("MOVE", uid, quoted(dest)), f"MOVE {dest}")
-        return
-    check(M.uid("COPY", uid, quoted(dest)), f"COPY {dest}")  # never flag \Deleted without a copy
-    check(M.uid("STORE", uid, "+FLAGS.SILENT", "(\\Deleted)"), "STORE +Deleted")
-    if "UIDPLUS" in caps:
-        check(M.uid("EXPUNGE", uid), "UID EXPUNGE")  # expunges this message only
-    # Without UIDPLUS, leave it flagged: a bare EXPUNGE would also purge mail someone else flagged \Deleted
-    # in another client. Listings skip \Deleted mail.

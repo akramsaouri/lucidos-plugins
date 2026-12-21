@@ -43,7 +43,8 @@ fresh and run its setup. Inbox no longer knows about Email Triage.
 
 - Lucidos 0.48.0 or later.
 - At least one mailbox: Gmail over its API, other mailboxes over IMAP with OAuth or a password. Setup connects
-  them. A password mailbox keeps its password as a workspace credential, never in a config file.
+  them. A password mailbox keeps its password in the engine's email accounts, never in a config file, and
+  replying from Inbox on one isn't supported yet.
 - Push notifications switched on for your device.
 - An AI model provider for Suggest, Polish and Summarize: Anthropic or Vertex by default, or OpenAI, OpenRouter,
   xAI or a local model.
@@ -74,9 +75,10 @@ it can't archive or reply in the wrong mailbox. Password IMAP accounts get a tes
 
 Setup creates one cron trigger per account, plus a daily check for the retro when you turn it on. The plugin
 ships the triage instructions, the IMAP helpers and three triggers: "Inbox — triage on demand", which **Triage
-now** fires, "Inbox — triage retro", and "Inbox — IMAP bridge". An app can't speak
-IMAP or SMTP, so password IMAP accounts go through the bridge. Only the Inbox app can make it change or send
-mail, so a crafted email can't trick a triage run into trashing or sending anything.
+now** fires, "Inbox — triage retro", and "Inbox — IMAP bridge". An app can't reach a
+mailbox, so password IMAP accounts go through the bridge, which talks to the engine's mail broker and never
+sees a password. Only the Inbox app can make it change mail, so a crafted email can't trick a triage run into
+trashing anything.
 
 Accounts and rules live in `artifacts/email-triage/config.json`, settings in `artifacts/inbox/settings.json`,
 and IMAP snapshots in `artifacts/inbox/cache/`, which the workspace repo never commits. Triage logs what it clears

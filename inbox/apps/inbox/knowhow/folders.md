@@ -1,6 +1,6 @@
 ---
 name: Inbox Folders
-description: How the Inbox app lists and opens each account's folders and labels (Gmail labels over the API, IMAP LIST through the IMAP bridge), which labels it hides, what it caches, and which actions a folder row allows. Load when a folder is missing, a folder view is empty or stale, or the IMAP folder ops fail
+description: How the Inbox app lists and opens each account's folders and labels (Gmail labels over the API, IMAP folders through the IMAP bridge and the engine mail broker), which labels it hides, what it caches, and which actions a folder row allows. Load when a folder is missing, a folder view is empty or stale, or the IMAP folder ops fail
 ---
 
 # Inbox folders
@@ -19,18 +19,18 @@ Folders are a browse-only side door, never part of triage. Each account in the s
 
 ## IMAP accounts
 
-An app frame cannot speak IMAP, so the folder ops go through the "Inbox — IMAP bridge" trigger (`scripts/imap_bridge.py`), as `InboxImapActionRequested` with the account's name and one of two read-only ops:
+An app frame cannot reach a mailbox, so the folder ops go through the "Inbox — IMAP bridge" trigger (`scripts/imap_bridge.py`), which calls the engine's mail broker (`lucidos mail`), as `InboxImapActionRequested` with the account's name and one of two read-only ops:
 
 | op | payload | answer (`InboxImapResult`) |
 |---|---|---|
-| `folders` | none | `folders: [{path, name, delim, flags, special, messages, unseen, cache}]`, from IMAP LIST plus STATUS (MESSAGES UNSEEN) per folder |
+| `folders` | none | `folders: [{path, name, delim, flags, special, messages, unseen, cache}]`, from `lucidos mail folders`, plus per folder `messages` from `folder` (its `exists`) and `unseen` from an `UNSEEN UNDELETED` search capped at 100 |
 | `folder` | `folder` (a `path` from `folders`), `limit` (default 30, max 50) | `file`: the snapshot it wrote, `cache/imap-<slug>-folder-<folder>-<hash>.json` |
 
-- `path` is the wire name (modified UTF-7) to send back; `name` is it decoded for display. `\Noselect` containers are skipped.
-- `special` is the RFC 6154 flag (`\Archive`, `\Sent`, `\Drafts`, `\Junk`, `\Trash`), or the folder name when the server sends none. Archive and Sent show, Drafts, Spam and Trash wait behind More, and any other folder shows as a user folder.
-- `folder` refuses INBOX and any name LIST did not return. It SELECTs the folder read-only and fetches with BODY.PEEK, so browsing never marks mail read. Attachments go to `cache/imap-<slug>-folder-att/`, pruned to what some of that account's folder snapshots still reference. Like the INBOX snapshot, these files hold mail bodies: they live under `artifacts/inbox/cache/`, which carries its own `.gitignore`, and are written straight to disk.
+- `path` is the broker's folder name, to send back as is; `name` is it for display (decoded if it still reads as modified UTF-7). `\Noselect` containers are skipped.
+- `flags` are the broker's attributes normalized to `\Name` (its `Extension("\\HasNoChildren")` becomes `\HasNoChildren`). `special` is the RFC 6154 one (`\Archive`, `\Sent`, `\Drafts`, `\Junk`, `\Trash`), or the folder name when the server sends none. Archive and Sent show, Drafts, Spam and Trash wait behind More, and any other folder shows as a user folder.
+- `folder` refuses INBOX and any name LIST did not return. It lists with `lucidos mail sync` and reads bodies with `lucidos mail read`, which never change flags, so browsing never marks mail read. A message already in that folder's last snapshot (same UID and `uid_validity`) is not read again. Attachments go to `cache/imap-<slug>-folder-att/`, pruned to what some of that account's folder snapshots still reference. Like the INBOX snapshot, these files hold mail bodies: they live under `artifacts/inbox/cache/`, which carries its own `.gitignore`, and are written straight to disk.
 - Neither op resyncs INBOX, unlike every other bridge op.
-- IMAP folder rows are **read-only** in the app: no archive, delete, read or unread, because the bridge's write ops only address INBOX. Reply, Summarize and Ask Lucidos work. Replying from a folder still sends over SMTP. The `\Answered` flag is only set when the original is in INBOX.
+- IMAP folder rows are **read-only** in the app: no archive, delete, read or unread, because the bridge's write ops only address INBOX. Summarize and Ask Lucidos work. Sending (reply included) is refused for IMAP accounts: the broker's send needs a confirmation thread, which the bridge trigger doesn't have.
 
 ## Caching
 

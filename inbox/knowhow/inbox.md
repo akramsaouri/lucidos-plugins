@@ -40,7 +40,7 @@ Inbox lists triage's accounts (`artifacts/email-triage/config.json`) in config o
 | `fetch` | Read and changed through |
 |---|---|
 | `gmail-api` (or no `fetch` on a Gmail address) | The engine proxy named in `accounts["<name>"].proxy`. Every list first calls `/profile` and refuses to go on when the proxy reads a different address, so a token mix-up can never act on the wrong mailbox. |
-| `imap` | The "Inbox — IMAP bridge" script trigger, which logs in with the block's `imap` settings (below). |
+| `imap` | The "Inbox — IMAP bridge" script trigger, which goes through the engine's mail broker (`lucidos mail`, below). |
 | `imap-peek` and anything else | Not supported yet. The account shows in the sidebar with a red dot and the reason. |
 
 An account Inbox can't read (no proxy recorded, an unsupported `fetch`, a failed load) shows a red dot in the
@@ -112,7 +112,7 @@ sees it.
 
 ## The IMAP bridge
 
-An app frame can't speak IMAP or SMTP, so for a `fetch: imap` account the app emits an event and the
+An app frame can't reach a mailbox, so for a `fetch: imap` account the app emits an event and the
 "Inbox — IMAP bridge" trigger (shipped by this plugin, `apps/inbox/scripts/imap_bridge.py`) does the work and
 answers with `InboxImapResult`, carrying the same `request_id` and `account`.
 
@@ -121,31 +121,40 @@ answers with `InboxImapResult`, carrying the same `request_id` and `account`.
 | `InboxImapSyncRequested` | `request_id`, `account` (none: every IMAP account) | Snapshot INBOX |
 | `InboxImapActionRequested` | `op: read \| unread \| archive \| trash`, `ids` | Change those messages, then snapshot |
 | `InboxImapActionRequested` | `op: restore`, `ids`, `from_folder: archive \| trash`, `mark_unread` | Undo an archive or delete |
-| `InboxImapActionRequested` | `op: send`, `to`, `cc`, `subject`, `body`, `in_reply_to`, `references` | Send over SMTP, copy to Sent, flag the original `\Answered` |
+| `InboxImapActionRequested` | `op: send`, `to`, `cc`, `subject`, `body`, `in_reply_to`, `references` | Refused: answers `ok: false`, "sending from Inbox isn't supported for IMAP accounts yet" (see **Sending**) |
 | `InboxImapActionRequested` | `op: folders` | List folders (read-only): `folders` in the answer |
 | `InboxImapActionRequested` | `op: folder`, `folder`, `limit` | Snapshot one folder (read-only): `file` in the answer |
 | `EmailTriageCompleted` | (from a triage run) | Resync each IMAP account in `account_results`; silent for any other run |
 
-- **Ids are Message-IDs**, as in triage's IMAP accounts. A UID is resolved inside the session, right
-  before a write, and never leaves it.
-- **Nothing is marked read by looking.** Folders open read-only and bodies are fetched with `BODY.PEEK[]`.
-- **Connection** comes from the account's `imap` block in triage's config: `host`, `port`, `ssl`,
-  `username` (default: the address) and `credential_env` (the name of the env var holding the password).
-  The engine injects a credential into the bridge only when a file beside it names it, so setup lists every
-  IMAP account's `credential_env` in `apps/inbox/scripts/imap_credentials.py` as
-  `# lucidos-credentials: CRED_A CRED_B`. That file is the workspace's, not the plugin's: updates leave it alone.
-  Archive, Trash and Sent are the folders the server flags with RFC 6154 special-use, else `archive_folder`,
-  `trash_folder`, `sent_folder` from the block, else `Archive`, `Trash`, `Sent`.
-- **SMTP** uses the same username and password, at `smtp_host` / `smtp_port` from the block. Without them it
-  assumes `smtp.<domain>` when the IMAP host is `imap.<domain>`, the IMAP host itself otherwise, on 465
-  (implicit TLS). Any other port means STARTTLS. The password never goes over a plaintext connection.
-- **Snapshots** go to `artifacts/inbox/cache/`: `imap-<slug>.json` for INBOX (the newest 100), attachments up to
-  5 MB in `imap-<slug>-att/`, and `imap-<slug>-folder-*.json` for folders. They hold mail bodies, so the bridge
+- **Ids are Message-IDs** (in angle brackets), as in triage's IMAP accounts. Right before each write the bridge
+  looks the id up with `lucidos mail find` and writes by UID + UIDVALIDITY; the UID never leaves the bridge. A
+  message with no Message-ID gets `uid:<uid_validity>:<uid>`, which the broker refuses once the folder is
+  renumbered, and which can't be restored (it can't be found again after a move).
+- **Nothing is marked read by looking.** Listings use `lucidos mail sync` and bodies `lucidos mail read`, which
+  leave flags alone. Only `read` and `archive` call `seen`.
+- **Connection** is the engine's mail broker, `lucidos mail <verb> --account "<name>"`, where the name is the
+  triage config key, which must match the account's name in the engine's email account settings. The engine
+  holds the password; the bridge (`imap_bridge.py`, with the broker wrapper in `imap_mail.py`) never sees it,
+  and needs no `credential_env`, host or port. From the `imap` block it reads only `mailbox` (default INBOX)
+  and the folder fallbacks. Archive and Trash are the folders the broker's `folders` flags with RFC 6154
+  special-use, else `archive_folder` / `trash_folder` from the block, else `Archive`, `Trash`; the bridge
+  passes the one it picked as `--destination`. `restore` always lands in INBOX (a broker rule).
+- **Sending** doesn't work from the bridge. `lucidos mail send` only opens a confirmation form in the calling
+  thread, and a script trigger has no thread, so the broker refuses it. The bridge answers `op: send` with
+  `ok: false` and "sending from Inbox isn't supported for IMAP accounts yet" instead of trying. Gmail accounts
+  still send through their proxy.
+- **Speed**: every broker call is a few seconds. A sync is one `sync` page plus one `read` per message not
+  already in the last snapshot (same UID and UIDVALIDITY, which the snapshot records as `uid_validity`); a
+  cached message only gets its flags refreshed. Reads run 6 at a time. Folder unread counts come from an
+  `UNSEEN` search capped at 100.
+- **Snapshots** go to `artifacts/inbox/cache/`: `imap-<slug>.json` for INBOX (the newest 100 undeleted),
+  attachments up to 5 MB in `imap-<slug>-att/` (parsed from `read`'s raw source, else fetched with
+  `lucidos mail attachment`), and `imap-<slug>-folder-*.json` for folders. They hold mail bodies, so the bridge
   writes them straight to disk, never through `lucidos data write`, and keeps a `.gitignore` in the folder so
   the workspace repo never commits them.
 - **Only the Inbox app can change or send mail.** The trigger fires `InboxImapActionRequested` only when the
-  engine recorded the emit as coming from a device (`actor.kind: device`), and the bridge refuses a write or a
-  send whose `actor` is an agent or a script. So a triage run misled by a crafted email can't make the bridge
+  engine recorded the emit as coming from a device (`actor.kind: device`), and the bridge refuses a write
+  whose `actor` is an agent or a script. So a triage run misled by a crafted email can't make the bridge
   trash or send anything. `InboxImapSyncRequested` stays open to agents and scripts: it only reads.
 - **A request is answered once.** The bridge records each `request_id` it handles for a day, so a second
   bridge trigger (one registered by hand before the plugin, say) can't send the same reply twice.
@@ -158,8 +167,13 @@ answers with `InboxImapResult`, carrying the same `request_id` and `account`.
   right entry. Never loosen the check.
 - **"the IMAP bridge did not answer"**: the "Inbox — IMAP bridge" trigger is missing or paused
   (`lucidos triggers list`), or its run failed. `InboxImapResult` events carry the bridge's `error`.
-- **"credential … is not available to this process"**: the name is missing from
-  `apps/inbox/scripts/imap_credentials.py` (re-run the plugin's setup, which rewrites it), or the block's
-  `credential_env` names a credential that doesn't exist. List the names with `lucidos credentials list`, or
-  re-run `configure_email`.
+- **"credential … is not available to this process"**: an old bridge. The current one never reads a credential;
+  update the plugin's `apps/inbox/scripts/`.
+- **A broker error in `error`** (`lucidos mail …` exited nonzero): check the account name matches the engine's
+  email account settings exactly, then run `lucidos mail sync --account "<name>" --folder INBOX --limit 3` by
+  hand. An auth or network failure shows there too.
+- **"sending from Inbox isn't supported for IMAP accounts yet"**: expected, see **Sending**. Reply from Lucidos
+  chat (`send_email`), which can show the confirmation form.
+- **"… not in Archive" / "not in INBOX" on an action**: the message moved since the last sync (another client,
+  or a triage run). Resync and retry.
 - **AI buttons fail with "no model provider answered"**: set `ai.provider` and `ai.model`.

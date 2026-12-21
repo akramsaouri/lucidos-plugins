@@ -311,10 +311,10 @@ has never opened, which then shows up read in their phone client. This was a rea
 bug in a live workspace: the snapshot step was quietly clearing the whole inbox's
 unread state on every run.
 
-The script avoids it two ways: it opens INBOX with `EXAMINE` (`readonly=True`), so
-the server is not permitted to change a flag at all, and it fetches bodies with
-`BODY.PEEK[]` instead of `BODY[]`. Keep both. If a future edit needs read-write
-access for something else, it must still peek.
+The script avoids it by reading only through the engine's mailbox broker:
+`lucidos mail sync` lists the newest summaries and `lucidos mail read` returns each
+raw message, and neither changes a flag. Keep it that way: a future edit must never
+read bodies through anything that sets `\Seen`.
 
 The same rule applies to triage itself: **reading a message's body to categorize
 it must not mark it read.** Take bodies from the snapshot the script produced
@@ -340,20 +340,16 @@ about it; filtering to unread is the consumer's job, not the snapshot's.
   "name": "Outlook",
   "slug": "outlook",
   "address": "someone@example.com",
-  "fetch": "imap-peek",
-  "imap_host": "outlook.office365.com",
-  "imap_port": 993,
-  "oauth_provider": "microsoft"
+  "fetch": "imap-peek"
 }
 ```
 
 - **`fetch: "imap-peek"`** is the marker the intent keys off to route this account
   through the script instead of `read_emails`.
-- **`oauth_provider`** — omit for password auth, where the script falls back to
-  `CRED_<NAME>_PASSWORD` / `CRED_<NAME>`. With it set, the script uses XOAUTH2
-  with `OAUTH_<PROVIDER>_ACCESS_TOKEN`, which the engine injects and refreshes once
-  `scripts/inbox-triage/imap_credentials.py` names it (see "IMAP Accounts" below).
-- **`imap_host`** is required; `imap_port` defaults to 993.
+- **The account name** must also be an email account configured in the engine
+  (`configure_email`, password or OAuth). The script reads the mailbox through the
+  engine's broker, `lucidos mail sync` and `lucidos mail read`, so it never sees a
+  password or token; the engine account holds the host and the credential.
 
 ### Snapshot file
 
@@ -407,11 +403,6 @@ goes through the helper instead.
       "address": "support@example.com",
       "fetch": "imap",
       "imap": {
-        "host": "imap.example.com",
-        "port": 993,
-        "ssl": true,
-        "username": "support@example.com",
-        "credential_env": "CRED_MAILHOST___SUPPORT",
         "mailbox": "INBOX",
         "trash_folder": "Trash"
       },
@@ -424,31 +415,24 @@ goes through the helper instead.
 }
 ```
 
-- **`host`** and **`credential_env`** are required. Everything else is optional.
-- **`credential_env`** is the *name* of the env var that holds the mailbox password, never
-  the password itself. `configure_email` stores the password as a credential named
-  `CRED_<NAME>`. Copy the exact name from `lucidos credentials list`, which prints names,
-  never values.
-- **The name must also be listed in `imap_credentials.py`.** The engine hands a script a
-  credential only when the script, or a `.py` file beside it, names it, and the helpers read
-  `credential_env` at run time. So setup writes `data/scripts/inbox-triage/imap_credentials.py`
-  and `data/apps/inbox/scripts/imap_credentials.py`, each holding one line,
-  `# lucidos-credentials: CRED_A CRED_B`, naming every IMAP account's `credential_env` (and,
-  for `imap-peek` accounts, the `OAUTH_<PROVIDER>_ACCESS_TOKEN` or `CRED_<NAME>` the snapshot
-  script reads). Both are workspace files the plugin doesn't ship, so an update leaves them
-  alone. A helper that stops with "env var … is not set" usually means a name is missing there.
-- **`port`** defaults to 993. **`ssl: false`** means STARTTLS on port 143 by default; the
-  helper never logs in over plaintext.
-- **`username`** defaults to the account's `address`.
+- **The account name is the engine account.** The helper reaches the mailbox only through
+  the engine's mailbox broker (`lucidos mail`, wrapped by
+  `data/scripts/inbox-triage/mail_broker.py`), so the account must be configured in the
+  engine under the same name (`configure_email` stores the host and the password there).
+  No script reads a password, and there is no `credential_env` or
+  `# lucidos-credentials:` file any more: the engine no longer injects stored credentials
+  into scripts. A leftover `host`, `port`, `ssl`, `username` or `credential_env` in the
+  block is ignored, by these helpers and by the Inbox app's IMAP bridge alike.
 - **`mailbox`** defaults to `INBOX`, the only folder triaged.
 - **`trash_folder`** is only a fallback. The helper uses the folder the server flags `\Trash`
   (SPECIAL-USE, RFC 6154) and falls back to this name, default `Trash`, when the server
   flags none.
 
-Any of these can also be passed to the helper as a flag (`--host`, `--port`, `--no-ssl`,
-`--username`, `--credential-env`, `--mailbox`, `--trash-folder`, `--archive-folder`), which wins over the config.
 - **`archive_folder`** works like `trash_folder`, for the `\Archive` folder: a fallback when the server flags
   none, default `Archive`.
+
+Any of these can also be passed to the helper as a flag (`--mailbox`, `--trash-folder`,
+`--archive-folder`), which wins over the config.
 
 ### Helper commands
 
@@ -478,21 +462,19 @@ python data/scripts/inbox-triage/imap_helper.py restore --account "<name>" [--fr
   `archive_folder`, default `Archive`), the same way `trash` moves. It is how the `archive` action and
   `no_action_clear: "archive"` land. If the move fails the message stays in the inbox, read.
 - **`trash`** moves the message to Trash. It is how the `delete` action and
-  `no_action_clear: "delete"` land. With `MOVE` the server moves it atomically. Without
-  `MOVE` the helper COPYs it to Trash, flags the original `\Deleted` and expunges. That uses
-  `UID EXPUNGE` (scoped to that message) when the server has `UIDPLUS`, and a plain
-  `EXPUNGE` otherwise, which also purges anything another client already flagged
-  `\Deleted`. If the COPY fails, the original is left untouched.
-- **`restore`** is the triage retro's undo of `trash`: it moves the message from Trash back to the
-  inbox and clears `\Seen`, so it comes back unread. `peek --from-trash` reads it in Trash first, still
+  `no_action_clear: "delete"` land. The broker's `trash` does the move; the helper passes
+  the Trash folder it picked as `--destination`.
+- **`restore`** is the triage retro's undo of `trash`: it moves the message from Trash back to
+  INBOX (always INBOX, a broker rule, whatever `mailbox` says) and clears `\Seen`, so it comes back
+  unread. A `uid:` id can be restored but not marked unread, since its UID changes with the move. `peek --from-trash` reads it in Trash first, still
   read-only. With `--from-archive` both work on the Archive folder instead, undoing `archive`.
 - **`mark-read`, `archive`, `trash` and `restore`** print `{"id", "ok"}` per message and exit 1 if any failed.
   A failed write is a failed action: report it in the run summary, never count it as done.
 
 ### Seen state
 
-`list` and `peek` open the mailbox read-only (`EXAMINE`) and fetch with `BODY.PEEK[]`, so
-they cannot set `\Seen`. Keep both if you ever edit the helper. Only `mark-read` (sets it) and
+`list` and `peek` use the broker's `sync`, `find` and `read`, which never change flags, so
+they cannot set `\Seen`. Keep it that way if you ever edit the helper. Only `mark-read` (sets it) and
 `restore` (clears it) change read state.
 
 On a **shared** account, `seen` is informational only. Other people read the mailbox too,
@@ -505,13 +487,18 @@ so mail can already be `seen: true` when triage reaches it. Triage it anyway; de
   `state.processed` (stored in the legacy-named `uid` field), the notified-ledger and
   `triage-<slug>.json`.
 - **Never persist an IMAP UID.** UIDs are per folder, change when a message moves, and reset
-  whenever the server bumps `UIDVALIDITY`. The helper resolves Message-ID → UID inside its
-  own session, right before a write, and the UID never leaves that session.
-- **A message with no Message-ID gets `uid:<n>`.** It works within a run but is not stable
-  across runs, so treat it as a one-off.
+  whenever the server bumps `UIDVALIDITY`. The helper hands the broker the Message-ID and the
+  broker finds the message right before a write.
+- **A message with no Message-ID gets `uid:<uid_validity>:<n>`.** It is pinned to the folder's
+  epoch, so the broker refuses it once the server renumbers the folder rather than act on the
+  wrong message. It still changes when the message moves, so treat it as a one-off.
 
 ### Failures
 
+- **A broker error** (`lucidos mail …` exited nonzero, printed by the helper): first check
+  that the account name matches an email account configured in the engine, exactly. Then
+  run `lucidos mail sync --account "<name>" --folder INBOX --limit 3` by hand to see the
+  broker's own error.
 - **Auth failure:** the password changed. Re-run `configure_email` for that account, and
   never ask for the password in chat (the run is unattended): put it in the run summary.
 - **Connect timeout:** there is no API to fall back to, so the run fails. The next run's

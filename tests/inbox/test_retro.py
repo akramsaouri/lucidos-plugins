@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -38,6 +39,7 @@ def load(name):
 
 tick = load("retro_tick")
 imap_helper = load("imap_helper")
+mail_broker = sys.modules["mail_broker"]  # imap_helper imports it from beside itself
 
 D = dt.date
 WED, THU, SAT, SUN, MON = D(2026, 10, 28), D(2026, 10, 29), D(2026, 10, 31), D(2026, 11, 1), D(2026, 11, 2)
@@ -155,131 +157,121 @@ class TickRunTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.tick))
 
 
-class FakeIMAP:
-    """Two folders keyed by UID, each message {msgid, flags}. Enough of imaplib for cmd_restore."""
+class FakeBroker:
+    """`lucidos mail` for imap_helper: folders of {msgid, flags}, addressed by `--message` identity JSON."""
 
-    def __init__(self, caps="IMAP4rev1 UIDPLUS MOVE"):
-        self.caps = caps
-        self.folders = {'"INBOX"': {}, '"Trash"': {}, '"Archive"': {}}
-        self.selected = None
-        self.next_uid = 100
+    def __init__(self, folders=None):
+        self.folders = {name: [] for name in (folders or {"INBOX": [], "Trash": ["\\Trash"], "Archive": ["\\Archive"]})}
+        self.attrs = folders or {"INBOX": [], "Trash": ["\\Trash"], "Archive": ["\\Archive"]}
+        self.calls = []
 
-    def add(self, folder, msgid, flags=()):
-        self.next_uid += 1
-        self.folders[folder][str(self.next_uid)] = {"msgid": msgid, "flags": set(flags)}
+    def add(self, folder, msgid, flags=(), uid=None):
+        self.folders[folder].append({"msgid": msgid, "flags": set(flags), "uid": uid})
 
-    def capability(self):
-        return "OK", [self.caps.encode()]
+    def find(self, folder, identity):
+        ident = json.loads(identity)
+        key, want = ("uid", ident["uid"]) if ident["kind"] == "uid" else ("msgid", ident["message_id"])
+        for m in self.folders[folder]:
+            if m[key] == want:
+                return m
+        raise mail_broker.BrokerError("message not found")
 
-    def list(self):
-        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Trash) "/" "Trash"',
-                      b'(\\HasNoChildren \\Archive) "/" "Archive"']
-
-    def select(self, folder, readonly=False):
-        self.selected = folder
-        return "OK", [b"1"]
-
-    def expunge(self):
-        box = self.folders[self.selected]
-        for uid in [u for u, m in box.items() if "\\Deleted" in m["flags"]]:
-            del box[uid]
-        return "OK", []
-
-    def uid(self, cmd, *args):
-        box = self.folders[self.selected]
-        if cmd == "SEARCH":
-            want = args[-1].strip('"')
-            return "OK", [" ".join(u for u, m in box.items() if m["msgid"] == want).encode()]
-        uids = args[0].split(",")
-        if cmd in ("MOVE", "COPY"):
-            for u in uids:
-                m = box[u]
-                self.next_uid += 1
-                self.folders[args[1]][str(self.next_uid)] = {"msgid": m["msgid"], "flags": set(m["flags"]) - {"\\Deleted"}}
-                if cmd == "MOVE":
-                    del box[u]
-            return "OK", []
-        if cmd == "STORE":
-            flag = args[2].strip("()")
-            for u in uids:
-                (box[u]["flags"].add if args[1].startswith("+") else box[u]["flags"].discard)(flag)
-            return "OK", []
-        if cmd == "EXPUNGE":
-            for u in uids:
-                if "\\Deleted" in box[u]["flags"]:
-                    del box[u]
-            return "OK", []
-        raise AssertionError(cmd)
+    def __call__(self, verb, account, *args):
+        self.calls.append((verb, account, *args))
+        if verb == "folders":
+            return {"folders": [{"name": n, "attributes": a} for n, a in self.attrs.items()]}
+        opts = dict(zip(args[::2], args[1::2]))
+        folder = opts["--folder"]
+        m = self.find(folder, opts["--message"])
+        if verb == "seen":
+            m["flags"].add("\\Seen")
+        elif verb == "unread":
+            m["flags"].discard("\\Seen")
+        elif verb in ("archive", "trash", "restore"):
+            dest = "INBOX" if verb == "restore" else opts["--destination"]
+            self.folders[folder].remove(m)
+            self.folders[dest].append(m)
+        else:
+            raise AssertionError(verb)
+        return {"ok": True}
 
 
-class RestoreTest(unittest.TestCase):
-    def restore(self, M, ids):
-        with redirect_stdout(io.StringIO()) as out:
-            rc = imap_helper.cmd_restore(M, {}, ids)
-        return rc, [json.loads(line) for line in out.getvalue().splitlines()]
-
-    def check_back_unread(self, M):
-        inbox = list(M.folders['"INBOX"'].values())
-        self.assertEqual([m["msgid"] for m in inbox], ["<a@example.com>"])
-        self.assertNotIn("\\Seen", inbox[0]["flags"])
-        self.assertEqual(M.folders['"Trash"'], {})
-
-    def test_moves_from_trash_to_the_inbox_unread(self):
-        M = FakeIMAP()
-        M.add('"Trash"', "<a@example.com>", ["\\Seen"])
-        rc, out = self.restore(M, ["<a@example.com>"])
-        self.assertEqual(rc, 0)
-        self.assertEqual(out, [{"id": "<a@example.com>", "ok": True, "action": "restore"}])
-        self.check_back_unread(M)
-
-    def test_without_move_it_copies_then_expunges(self):
-        M = FakeIMAP(caps="IMAP4rev1 UIDPLUS")
-        M.add('"Trash"', "<a@example.com>", ["\\Seen"])
-        self.assertEqual(self.restore(M, ["<a@example.com>"])[0], 0)
-        self.check_back_unread(M)
-
-    def test_a_message_no_longer_in_trash_is_not_found(self):
-        M = FakeIMAP()
-        rc, out = self.restore(M, ["<gone@example.com>"])
-        self.assertEqual(rc, 1)
-        self.assertEqual(out, [{"id": "<gone@example.com>", "ok": False, "action": "restore", "error": "not found"}])
+def with_broker(B):
+    """Route imap_helper's broker calls, and mail_broker's own (special_folder), to the fake."""
+    return mock.patch.multiple(imap_helper, mail=B), mock.patch.object(mail_broker, "mail", B)
 
 
-class ArchiveTest(unittest.TestCase):
-    """`archive` (the archive rule and no_action_clear: "archive" on password IMAP accounts) and its undo."""
-
-    def run_cmd(self, fn, *args):
-        with redirect_stdout(io.StringIO()) as out:
+class BrokerCase(unittest.TestCase):
+    def run_cmd(self, B, fn, *args):
+        p1, p2 = with_broker(B)
+        with p1, p2, redirect_stdout(io.StringIO()) as out:
             rc = fn(*args)
         return rc, [json.loads(line) for line in out.getvalue().splitlines()]
 
+    def restore(self, B, ids, from_archive=False):
+        return self.run_cmd(B, imap_helper.cmd_restore, {"account": "Work"}, ids, from_archive)
+
+
+class RestoreTest(BrokerCase):
+
+    def test_moves_from_trash_to_the_inbox_unread(self):
+        B = FakeBroker()
+        B.add("Trash", "<a@example.com>", ["\\Seen"])
+        rc, out = self.restore(B, ["<a@example.com>"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, [{"id": "<a@example.com>", "ok": True, "action": "restore"}])
+        self.assertEqual([(m["msgid"], m["flags"]) for m in B.folders["INBOX"]], [("<a@example.com>", set())])
+        self.assertEqual(B.folders["Trash"], [])
+        self.assertTrue(all(c[1] == "Work" for c in B.calls), "every call names the config account")
+
+    def test_a_message_no_longer_in_trash_is_not_found(self):
+        rc, out = self.restore(FakeBroker(), ["<gone@example.com>"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, [{"id": "<gone@example.com>", "ok": False, "action": "restore", "error": "message not found"}])
+
+    def test_a_uid_id_is_restored_but_cannot_be_marked_unread(self):
+        B = FakeBroker()
+        B.add("Trash", None, ["\\Seen"], uid=42)
+        rc, out = self.restore(B, ["uid:7:42"])
+        self.assertEqual(rc, 1)
+        self.assertIn("no Message-ID", out[0]["error"])
+        self.assertEqual(len(B.folders["INBOX"]), 1, "the move itself still happened")
+        self.assertEqual(json.loads(B.calls[-1][-1]), {"kind": "uid", "uid": 42, "uid_validity": 7})
+
+    def test_a_bare_uid_without_its_epoch_is_refused(self):
+        with self.assertRaises(mail_broker.BrokerError):
+            mail_broker.identity("uid:42")
+
+
+class ArchiveTest(BrokerCase):
+    """`archive` (the archive rule and no_action_clear: "archive" on password IMAP accounts) and its undo."""
+
     def test_archive_marks_read_and_moves_to_the_archive_folder(self):
-        for caps in ("IMAP4rev1 UIDPLUS MOVE", "IMAP4rev1 UIDPLUS"):
-            M = FakeIMAP(caps=caps)
-            M.add('"INBOX"', "<a@example.com>")
-            rc, out = self.run_cmd(imap_helper.cmd_write, M, {}, ["<a@example.com>"], "archive")
-            self.assertEqual((rc, out), (0, [{"id": "<a@example.com>", "ok": True, "action": "archive"}]), caps)
-            self.assertEqual(M.folders['"INBOX"'], {})
-            [m] = M.folders['"Archive"'].values()
-            self.assertEqual((m["msgid"], m["flags"]), ("<a@example.com>", {"\\Seen"}))
-            self.assertEqual(M.folders['"Trash"'], {}, "archive never trashes")
+        B = FakeBroker()
+        B.add("INBOX", "<a@example.com>")
+        rc, out = self.run_cmd(B, imap_helper.cmd_write, {"account": "Work"}, ["<a@example.com>"], "archive")
+        self.assertEqual((rc, out), (0, [{"id": "<a@example.com>", "ok": True, "action": "archive"}]))
+        self.assertEqual(B.folders["INBOX"], [])
+        [m] = B.folders["Archive"]
+        self.assertEqual((m["msgid"], m["flags"]), ("<a@example.com>", {"\\Seen"}))
+        self.assertEqual(B.folders["Trash"], [], "archive never trashes")
+        self.assertEqual([c[0] for c in B.calls if c[0] != "folders"], ["seen", "archive"], "read first, then moved")
 
     def test_with_no_special_use_flag_it_uses_the_configured_folder(self):
-        M = FakeIMAP()
-        M.list = lambda: ("OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren) "/" "Old mail"'])
-        M.folders['"Old mail"'] = {}
-        M.add('"INBOX"', "<a@example.com>")
-        self.assertEqual(self.run_cmd(imap_helper.cmd_write, M, {"archive_folder": "Old mail"}, ["<a@example.com>"], "archive")[0], 0)
-        self.assertEqual([m["msgid"] for m in M.folders['"Old mail"'].values()], ["<a@example.com>"])
+        B = FakeBroker({"INBOX": [], "Old mail": []})
+        B.add("INBOX", "<a@example.com>")
+        c = {"account": "Work", "archive_folder": "Old mail"}
+        self.assertEqual(self.run_cmd(B, imap_helper.cmd_write, c, ["<a@example.com>"], "archive")[0], 0)
+        self.assertEqual([m["msgid"] for m in B.folders["Old mail"]], ["<a@example.com>"])
 
     def test_restore_from_archive_brings_it_back_unread(self):
-        M = FakeIMAP()
-        M.add('"Archive"', "<a@example.com>", ["\\Seen"])
-        rc, out = self.run_cmd(imap_helper.cmd_restore, M, {}, ["<a@example.com>"], True)
+        B = FakeBroker()
+        B.add("Archive", "<a@example.com>", ["\\Seen"])
+        rc, out = self.restore(B, ["<a@example.com>"], True)
         self.assertEqual((rc, out), (0, [{"id": "<a@example.com>", "ok": True, "action": "restore"}]))
-        [m] = M.folders['"INBOX"'].values()
+        [m] = B.folders["INBOX"]
         self.assertEqual((m["msgid"], m["flags"]), ("<a@example.com>", set()))
-        self.assertEqual(M.folders['"Archive"'], {})
+        self.assertEqual(B.folders["Archive"], [])
 
 
 class WiringTest(unittest.TestCase):

@@ -64,12 +64,8 @@
       "shared": true,
       "no_action_clear": "keep",
       "imap": {
-        "host": "imap.example.net",
-        "port": 993,
-        "ssl": true,
-        "username": "team@example.net"
+        "archive_folder": "Archive"
       },
-      "credential_env": "CRED_EXAMPLE",
       "rules": []
     }
   }

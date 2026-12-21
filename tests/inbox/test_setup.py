@@ -89,31 +89,43 @@ class SetupTest(unittest.TestCase):
         self.assertIn("`Inbox triage — <Account>`", cron)
 
     def test_a_raised_setup_revision_says_why(self):
-        self.assertGreaterEqual(self.manifest["setup_revision"], 1)
+        self.assertGreaterEqual(self.manifest["setup_revision"], 5)
         self.assertLessEqual(len(self.manifest["setup_reason"]), 200)
-        self.assertIn("credential", self.manifest["setup_reason"])
+        self.assertIn("mail broker", self.manifest["setup_reason"])
 
     def section(self, title):
         start = self.setup.index(f"## {title}")
         return self.setup[start:self.setup.index(" ## ", start + 1)]
 
-    def test_imap_credentials_are_named_where_the_engine_finds_them(self):
-        # The engine injects a credential into a script only when the script or a .py beside it names it, and
-        # every IMAP account's `credential_env` is read at run time, so setup writes the names beside each script.
-        creds = self.section("Credentials for IMAP accounts")
-        for must in ("data/apps/inbox/scripts/imap_credentials.py", "data/scripts/inbox-triage/imap_credentials.py",
-                     "# lucidos-credentials: ", "imap.credential_env", "OAUTH_<PROVIDER>_ACCESS_TOKEN",
-                     "lucidos credentials list", "never with a credential's value"):
-            self.assertIn(must, creds)
-        # The shipped scripts sit beside those files, and the plugin never ships the files themselves.
-        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "apps", "inbox", "scripts", "imap_bridge.py")))
-        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", "inbox-triage", "imap_helper.py")))
-        for rel in ("apps/inbox/scripts/imap_credentials.py", "scripts/inbox-triage/imap_credentials.py"):
-            self.assertFalse(os.path.exists(os.path.join(PLUGIN, rel)), rel)
-        # Every run does it, and nothing tells the agent to list names with env any more: that finds none.
+    def test_imap_accounts_go_through_the_mail_broker_by_name(self):
+        # Engines no longer inject CRED_* into scripts, so the bridge and the triage helpers call `lucidos mail`,
+        # which finds the mailbox by the config.json key: setup checks that name, and writes no credential files.
+        broker = self.section("IMAP accounts and the mail broker")
+        for must in ('lucidos mail <verb> --account "<name>"', "artifacts/email-triage/config.json",
+                     "configured in the engine under exactly that name", "lucidos mail sync", "configure_email"):
+            self.assertIn(must, broker)
         gate = self.setup[:self.setup.index("---")]
-        self.assertIn('do "Credentials for IMAP accounts"', gate)
-        self.assertNotIn("env | cut", self.setup)
+        self.assertIn('do "IMAP accounts and the mail broker"', gate)
+        for gone in ("## Credentials for IMAP accounts", "# lucidos-credentials:", "lucidos credentials list",
+                     "imap.credential_env", "smtp_host"):
+            self.assertNotIn(gone, self.setup)
+
+    def test_the_1_3_0_note_retires_the_credential_files_and_imap_replies(self):
+        note = self.setup[self.setup.index("**Updating to 1.3.0:**"):self.setup.index("**Updating to 1.1.0:**")]
+        for must in ("data/apps/inbox/scripts/imap_credentials.py", "data/scripts/inbox-triage/imap_credentials.py",
+                     "`credential_env`", "delete them", "replying from Inbox on an IMAP account is unsupported"):
+            self.assertIn(must, note)
+        self.assertNotIn("**Updating to 1.2.0:**", self.setup)
+
+    def test_no_shipped_script_reads_a_credential(self):
+        for rel in ("apps/inbox/scripts", "scripts/inbox-triage"):
+            folder = os.path.join(PLUGIN, rel)
+            self.assertFalse(os.path.exists(os.path.join(folder, "imap_credentials.py")), rel)
+            for name in os.listdir(folder):
+                if name.endswith(".py"):
+                    src = read(os.path.join(folder, name))
+                    for gone in ("credential_env", "CRED_", "OAUTH_", "import imaplib", "smtplib", "lucidos-credentials"):
+                        self.assertNotIn(gone, src, f"{rel}/{name}")
 
     def test_setup_settles_triggers_that_would_fire_twice(self):
         twice = self.section("Triggers that would fire twice")

@@ -1,5 +1,19 @@
 # Inbox changelog
 
+## 1.3.0
+
+- **IMAP accounts work again on current engines.** Engines no longer hand stored credentials to scripts, so
+  the IMAP bridge and the triage helpers (`imap_helper.py`, `snapshot_imap.py`) now reach every IMAP mailbox
+  through the engine's mail broker, `lucidos mail`, which holds the password itself. An account's key in
+  `config.json` must match its name in the engine's email accounts; setup checks it. The `imap_credentials.py`
+  files and `credential_env` keys earlier setups wrote are no longer read and can be deleted, along with the
+  `host`, `port`, `ssl` and `username` in an account's `imap` block.
+- **Replying from Inbox on an IMAP account is unsupported for now.** The broker's send needs a chat thread to
+  confirm in, which the bridge doesn't have, so Inbox says so and keeps your draft. Reply from a Lucidos chat
+  instead. Gmail replies are unchanged.
+- IMAP syncs reuse each message already in the last snapshot and only refresh its flags, so a resync reads
+  only new mail.
+
 ## 1.2.1
 
 - **Expanding a message in a long thread keeps your place.** Opening or collapsing a message near the bottom
