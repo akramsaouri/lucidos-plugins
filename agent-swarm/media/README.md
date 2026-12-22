@@ -6,7 +6,7 @@ one.
 
 ## What you get
 
-- **One task, three agents, in parallel**: Claude Code (Opus 5.5), Codex (GPT-6.2 Sol) and Neon (Gemini 4 Neon
+- **One task, three agents, in parallel**: Claude Code (Opus 5.5), Codex (GPT-6.3 Astra) and Neon (Gemini 4 Neon
   on the Pi backend), all at high reasoning effort, all given the same prompt word for word.
 - **A side-by-side comparison** once all three report: what each built or found, where they agree, where they
   diverge, and which one to keep. For code, each agent works on its own branch and nothing is pushed, applied
