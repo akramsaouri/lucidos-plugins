@@ -1,6 +1,6 @@
 ---
 name: Agent swarm (Claude + Codex + Neon in parallel)
-description: What to do when the user says "agent swarm", "swarm it", "spin the big boys" or "throw all the models at it": run the same task on Claude Code (Opus 5.5), Codex (GPT-6.2 Sol) and Gemini 4 Neon at once, then compare. Load whenever the user says swarm or asks for all three models on one task.
+description: What to do when the user says "agent swarm", "swarm it", "spin the big boys" or "throw all the models at it": run the same task on Claude Code (Opus 5.5), Codex (GPT-6.3 Astra) and Gemini 4 Neon at once, then compare. Load whenever the user says swarm or asks for all three models on one task.
 ---
 
 # Agent swarm
@@ -13,7 +13,7 @@ a child coding agent, in parallel, and you compare what they come back with side
 | Agent | `run_coding_agent` backend | model | reasoning_effort |
 |---|---|---|---|
 | Claude | `claude-code` | `claude-opus-5-5` | `high` |
-| Codex | `codex` | `gpt-6.2-sol` | `high` |
+| Codex | `codex` | `gpt-6.3-astra` | `high` |
 | Neon | `pi` | `gemini-4-neon` | `high` |
 
 - Neon has no Claude Code or Codex route. The `pi` backend is its coding-agent route.
@@ -42,8 +42,8 @@ a child coding agent, in parallel, and you compare what they come back with side
   - use a stand-in model for that slot (the nearest top model that does start), or
   - enable the missing model or backend first (`manage_models enable`, or install the CLI), then run all three.
 - **Research swarms (`run_thread`)** can only use rungs on the chat model ladder, which usually has no
-  `gpt-6.2-sol` or `gemini-4-neon` rung, and may have no `high` rung for Opus. Use the nearest rungs instead,
-  e.g. `claude-opus-5-5` at `xhigh`, the newest GPT Sol rung, and `gemini-3.1-pro-preview` at `high`. Check
+  `gpt-6.3-astra` or `gemini-4-neon` rung at `high`. Use the nearest rungs instead, e.g. `claude-opus-5-5`,
+  the `gpt-6.3-astra` rung, and `gemini-4-neon` or `gemini-3.1-pro-preview`, each at `high` where offered. Check
   `manage_models list` for what's there.
 - **`run_thread` on an OpenAI model fails with a stream decode error** ("error decoding response body"): call
   the OpenAI Responses API in background mode from `run_python` instead. Send the request with

@@ -63,7 +63,7 @@ class KnowhowTest(unittest.TestCase):
     def test_roster(self):
         for row in (
             "| Claude | `claude-code` | `claude-opus-5-5` | `high` |",
-            "| Codex | `codex` | `gpt-6.2-sol` | `high` |",
+            "| Codex | `codex` | `gpt-6.3-astra` | `high` |",
             "| Neon | `pi` | `gemini-4-neon` | `high` |",
         ):
             self.assertIn(row, self.text)
