@@ -1,0 +1,33 @@
+id = "agent-swarm"
+version = "0.1.0"
+name = "Agent Swarm"
+description = "Say \"agent swarm\", \"swarm it\", \"spin the big boys\" or \"throw all the models at it\" and Lucidos runs the same task on Claude Code (Opus 5.5), Codex (GPT-6.2 Sol) and Neon (Gemini 4 Neon on the Pi backend) in parallel as child coding agents, then compares their results side by side and recommends one. Nothing is pushed, applied or merged without your go. Research questions swarm as plain threads. Knowhow only: no triggers, no apps. A swarm costs about 3x a single run, so it only runs when you ask. Setup checks which of the three slots work in your workspace."
+source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/agent-swarm"
+engine = ">=0.48.0"
+categories = ["developer-tools", "automation"]
+icon = "media/icon.svg"
+
+setup = """
+Agent Swarm is knowhow-only: it ships `agent-swarm` and needs no trigger, app or credential. **Load
+`agent-swarm` first:** its roster table names the three slots (backend, model, effort) you check here.
+Change nothing in the workspace during setup.
+
+1. **Check the models.** Run `manage_models list`. Note for each slot whether its model is available:
+   `claude-opus-5-5`, `gpt-6.2-sol`, `gemini-4-neon`. Note too which chat-ladder rungs a research swarm
+   (`run_thread`) would fall back to, as the knowhow's Fallbacks section describes.
+
+2. **Check the coding-agent backends.** Find out which of `claude-code`, `codex` and `pi` are installed and
+   usable on this machine. Don't start a real coding agent just to probe one.
+
+3. **Report the slots.** Tell the user in a short table which of Claude, Codex and Neon will work in this
+   workspace, and for each one that won't, why (backend missing or model not enabled) and the fix. Remind
+   them that when a slot is refused at swarm time, the agent asks whether to run with the rest, use a
+   stand-in, or enable it.
+
+4. **An earlier local copy.** If `data/knowhow/agent-swarm.md` existed in this workspace before this install
+   (a hand-written version, say), tell the user the plugin's copy now owns that knowhow, so later plugin
+   updates replace it, and any local edits should go upstream or show up as the plugin's "Modified" badge.
+
+Finish by recording `PluginSetupCompleted` as `system-knowhow/plugin-setup` describes: which slots work,
+which don't and why, and whether an earlier local `agent-swarm` knowhow was replaced.
+"""
