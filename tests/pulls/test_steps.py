@@ -111,6 +111,51 @@ assert.ok(!sameReviewHead(pr,{...row,head_sha:other}));
 assert.ok(!sameReviewHead(pr,{...row,head_sha:null}));
 """, dict(row=GREEN, other=OTHER))
 
+    def test_manual_redo_of_unverified_short_head(self):
+        prep = APP[APP.index("async function requestPrep("):APP.index("/* ---------- manual refresh")]
+        node(prep + """
+const assert = require('node:assert/strict');
+const q = JSON.parse(require('fs').readFileSync(0));
+const PREPPING = new Map(), prepKey = () => 'key', shortRepo = () => 'client', render = () => {};
+let confirmation, sent, accept;
+const lucidos = {ui:{confirm(opts){confirmation=opts;return accept},toast(){}},
+  events:{emit(event,data){sent={event,data}}}};
+(async()=>{
+  for (const [prep,sha7,force] of [['pending',null,false],['prepped',q.sha7,true],
+                                ['stale',q.sha7,true],['stale','bbbbbbb',false]]) {
+    const row={prep,entry:{current:{pr:{sha7}}}};
+    accept=false; sent=null;
+    await requestPrep(q,row);
+    assert.equal(sent,null);
+    assert.equal(confirmation.message.includes('replaces'),force);
+    accept=true;
+    await requestPrep(q,row);
+    assert.equal(sent.event,'ReviewPrepManualRequested');
+    assert.equal(sent.data.force,force);
+    assert.equal(sent.data.repo,q.repo);
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", GREEN)
+
+    def test_activity_links_only_forward_supported_github_urls(self):
+        links = APP[APP.index("function wireGitHubLinks()"):APP.index("function openAttrs(")]
+        node(links + """
+const assert = require('node:assert/strict');
+let click, opened, prevented;
+const window={addEventListener(_,f){click=f}},root={contains:()=>false},ON_HOST=true;
+const openExternally = url => { opened=url };
+wireGitHubLinks();
+for(const href of ['https://github.com/example/client/pull/1#issuecomment-1',
+  'https://example.com/docs','https://github.com.example.com/','https://github.com/example/client?q=a:b']) {
+  opened=null; prevented=false;
+  const a={closest:()=>true,getAttribute:()=>href,dataset:{}};
+  click({button:0,target:{closest:()=>a},preventDefault(){prevented=true},stopPropagation(){}});
+  const allowed=href.includes('#issuecomment-1');
+  assert.equal(opened,allowed ? href : null);
+  assert.equal(prevented,allowed);
+}
+""", {})
+
     def test_identity_precedes_owner_wide_repo_match(self):
         groups = APP[APP.index("function escapeRe("):APP.index("/* Read config.json")]
         select = APP[APP.index("function workspaceOf("):APP.index("/* ---------- opening a PR")]

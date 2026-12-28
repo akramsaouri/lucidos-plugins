@@ -2803,7 +2803,12 @@ async function requestMerge(p) {
  * lock is briefly on the wrong key — until the real ReviewPrepRequested lands a
  * second later and loadPrepping() re-keys it. Wrong for one second beats a button
  * that looks dead for the whole emit -> trigger -> gh round trip. */
-async function requestPrep(q, prep) {
+async function requestPrep(q, row) {
+  const prep = row?.prep;
+  // The trigger deduplicates findings by short SHA. A legacy or colliding
+  // prefix can occupy that slot even when the full head is unverified.
+  const replace = prep === 'prepped' || (prep === 'stale' && !!q.sha7
+    && row.entry?.current?.pr?.sha7 === q.sha7);
   /* TWO SPELLINGS OF THE SAME REPO, and they are not interchangeable here.
    * The EMIT carries the org-qualified name, because the script resolves it
    * against RAILS to find the gh identity — a bare name matches no rail and the
@@ -2818,8 +2823,8 @@ async function requestPrep(q, prep) {
     title: `${redo ? 'Re-review' : 'Review'} ${shortRepo(full)}#${q.number} now?`,
     message: `Starts immediately — the rail reviews this head with the full `
       + `multi-agent pass.\n\n`
-      + (prep === 'prepped'
-        ? `Findings already exist for this head; the new run replaces them.\n\n`
+      + (replace
+        ? `This run replaces the saved findings for ${q.sha7}.\n\n`
         : '')
       + `It's read-only: it never comments on the PR, never pushes, and never edits `
       + `the code it reviews. The findings appear on this card when it finishes.`,
@@ -2832,7 +2837,7 @@ async function requestPrep(q, prep) {
       summary: `Prep ${full}#${q.number} for review, asked for from the Pulls app`,
       repo: full, pr: q.number, sha7: q.sha7, url: q.url,
       requested_via: q.requested_via || '',
-      force: prep === 'prepped',
+      force: replace,
     });
     PREPPING.set(prepKey(bare, q.number, q.sha7),
                  { at: new Date().toISOString(), manual: true, pending: true });
@@ -3697,19 +3702,17 @@ function wireGitHubLinks() {
       return;
     }
 
-    /* On the host EVERY external link goes through the native opener, so the
-     * configured browser gets it. There is no per-link opt-in any more: the old
-     * `data-profile` gate meant only work links were intercepted and everything
-     * else fell through to the SDK, which opens in the Lucidos browser. */
+    // Match the native opener's allowlist. Leave other Markdown links to
+    // the SDK without sending their URLs to the Open PR trigger.
+    const href = a.getAttribute('href');
+    if (!/^https:\/\/github\.com\/[\w.\-/#?=&%]+$/.test(href)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    openExternally(a.getAttribute('href'), a.dataset.openLabel);
+    openExternally(href, a.dataset.openLabel);
   }, true);
 }
 
-/* A human label for the toast, nothing more. The interception itself is
- * unconditional now (see wireGitHubLinks), so this is presentation only and an
- * <a> without it still opens through the native opener. */
+/* A human label for the toast, nothing more. */
 function openAttrs(pr) {
   const w = wsMeta(workspaceOf(pr));
   return ` data-open-label="${esc(w.label)} PR"`;
@@ -4522,7 +4525,7 @@ function stepAction(row) {
           tip: `Open the prepped findings for ${q.sha7}` };
       }
       return go(label, 'files', row.prepState === 'stale'
-        ? `The prep is for an older head; this opens the current diff (${q.sha7})`
+        ? `The saved prep does not match the full head; this opens the current diff (${q.sha7})`
         : 'Read the current diff on GitHub');
     }
     if (row.step === 'nudge') return go('Nudge', '', row.why);
@@ -4659,6 +4662,7 @@ function reviewDrawerHtml(row) {
    * never the row's step. */
   const old = row.entry && row.prepState === 'stale' ? row.entry : null;
   const oldSha = old?.current?.pr?.sha7;
+  const oldLabel = oldSha === q.sha7 ? 'unverified head' : 'older head';
   const c = prepControl(src);
   const prep = c ? {
     attrs: `data-prep="${esc(c.key)}"`, title: c.title,
@@ -4674,15 +4678,15 @@ function reviewDrawerHtml(row) {
       <span><code>${esc(q.sha7)}</code></span>
       ${picked ? `<span>${picked} of ${findings.length} picked</span>` : ''}
       ${run ? `<span${record ? ` data-tooltip="${esc(record)}"` : ''}>${esc(tallyText(t))}</span>`
-        : `<span class="muted">${old ? `Prep is for ${esc(oldSha)}, an older head` : 'Not prepped at this head'}</span>`}
+        : `<span class="muted">${old ? `Prep is for ${esc(oldSha)}, ${oldLabel}` : 'Not prepped at this head'}</span>`}
     </div>
     ${row.live ? `<div class="card-act">${prepBitsHtml(src)}</div>` : ''}
     ${drawerActsHtml([
       { html: openPrHtml({ ...q, repo: q.repo_name || q.repo }) },
       since,
       old && { attrs: `data-open="findings" data-key="${esc(old.key)}"`,
-        title: esc(`Findings prepped for ${oldSha}. The head has moved since.`),
-        label: esc(`Findings for ${oldSha} (older head)`) },
+        title: esc(`Findings prepped for ${oldSha} do not match the full head.`),
+        label: esc(`Findings for ${oldSha} (${oldLabel})`) },
       row.current && row.step !== 'review' && row.step !== 'rereview'
         ? { attrs: `data-open="findings" data-key="${esc(row.current.key)}"`, title: esc('Open the findings for this head'), label: 'Findings' }
         : null,
@@ -8529,7 +8533,7 @@ function wire() {
       if (!q) return;
       const row = reviewQueue('all', q.assigned !== false, !!q.reviewed_current)
         .find(r => r.q === q);
-      await requestPrep(q, row?.prep);
+      await requestPrep(q, row);
     });
   });
 
