@@ -55,6 +55,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import detect  # noqa: E402  - shared gate; see "ONE GATE, TWO CALLERS" above
 import pulls_config  # noqa: E402  - put on sys.path by detect
+import steps  # noqa: E402  - the home page's one next-step table (shared with mine.py)
 
 RAILS = detect.load_rails()
 
@@ -158,6 +159,9 @@ def collect(rail):
             "created_at": pr["created"],
             "updated_at": pr["updated"],
         })
+        # The home page's one next step (steps.py). Prep state is overlaid by the
+        # app, which holds the findings and knows which head they are for.
+        rows[-1]["next"] = steps.review_step(rows[-1])
     return rows, True
 
 

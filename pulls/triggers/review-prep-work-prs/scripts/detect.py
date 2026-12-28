@@ -514,8 +514,8 @@ def main():
 
     total_eligible = total_emitted = 0
     for rail in load_rails():
-        if rail.get("prep") is False:
-            continue  # lane-only group: visible in Pulls, never prepped
+        if not rail["auto_prep"]:
+            continue  # manual and lane-only groups still appear in the queue
         eligible, emitted = run_rail(rail, now, done, requested)
         total_eligible += eligible
         total_emitted += emitted

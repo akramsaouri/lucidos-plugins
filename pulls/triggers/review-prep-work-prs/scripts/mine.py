@@ -40,10 +40,12 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import steps  # noqa: E402
 import detect  # noqa: E402  - puts scripts/pulls on sys.path
 import pulls_config  # noqa: E402  - identities and tokens; see gh_graphql below
 
@@ -68,7 +70,9 @@ def load_identities():
     out = []
     for ident in pulls_config.identities(cfg):
         gs = [pulls_config.group(g, cfg) for g in ident["groups"]]
-        out.append({**ident, "shipped_owners": [g["owner"] for g in gs if g["shipped_lane"]]})
+        out.append({**ident, "has_reviewers": bool(cfg["team"]["reviewers"]),
+                    "repos": {r["full"].lower(): r for g in gs for r in g["repos"]},
+                    "shipped_owners": [g["owner"] for g in gs if g["shipped_lane"]]})
     return out
 
 
@@ -91,8 +95,14 @@ query($q: String!) {
       mergeable
       reviewDecision
       commits(last: 1) { nodes { commit {
-        committedDate
-        statusCheckRollup { state }
+        oid committedDate
+        statusCheckRollup {
+          state
+          contexts(first: 100) {
+            pageInfo { hasNextPage }
+            nodes { ... on CheckRun { name status conclusion } }
+          }
+        }
       } } }
       reviewThreads(first: 100) { nodes {
         id isResolved isOutdated path line originalLine
@@ -839,15 +849,17 @@ def classify(pr, me):
     if pr["reviewDecision"] == "CHANGES_REQUESTED" and not answered_changes(pr, me):
         return "changes", "changes requested"
 
-    ci = ((pr["commits"]["nodes"] or [{}])[0].get("commit", {})
-          .get("statusCheckRollup") or {}).get("state")
+    ci = steps.head_ci(pr)
     if ci in ("FAILURE", "ERROR"):
         return "ci", "CI is red"
 
     if review_decision(pr, me) == "APPROVED":
         if ci == "PENDING":
             return "approved", "approved — CI still running"
-        return "mergeable", "approved and green — ready to merge"
+        if pr["mergeable"] == "MERGEABLE" and ci == "SUCCESS":
+            return "mergeable", "approved and green — ready to merge"
+        return "approved", "approved — " + steps.verify_why(
+            steps.norm_mergeable(pr["mergeable"]), steps.ci_class(ci))
 
     # Nothing is blocked on me; I'm waiting on other people.
     reviewers = requested_reviewers(pr)
@@ -856,18 +868,35 @@ def classify(pr, me):
     return "waiting", "no reviewer assigned"
 
 
-# Which states mean *I* have to do something, versus waiting on someone else.
-# The cockpit sorts on this, so it lives here with the classifier that produces it.
-ON_ME = {"conflict", "comments", "rerequest", "changes", "ci", "mergeable"}
+# `on_me` used to be `state in ON_ME`, a second opinion beside the app's own
+# classifier, and the two disagreed (an approved PR with UNKNOWN mergeability was
+# "on me" with nothing to press). It is now derived from `next` (steps.py), the
+# same table the app and the widget draw, so the count cannot drift again.
+
+# GitHub computes `mergeable` lazily: the first read after a push often says
+# UNKNOWN, and asking is what makes it compute. One bounded re-read after a short
+# pause turns most UNKNOWNs into a real answer. Never a loop: what is still
+# UNKNOWN after it waits on GitHub on the board, it is never guessed to be clean.
+UNKNOWN_REREAD_DELAY_S = 3
 
 
 def collect(ident):
-    nodes = gh_graphql(ident, f"is:open is:pr author:@me archived:false {owner_scope(ident['owners'])}")
+    q = f"is:open is:pr author:@me archived:false {owner_scope(ident['owners'])}"
+    nodes = gh_graphql(ident, q)
     if nodes is None:
         return None
+    if any(n.get("mergeable") == "UNKNOWN" and not n.get("isDraft") for n in nodes):
+        time.sleep(UNKNOWN_REREAD_DELAY_S)
+        again = gh_graphql(ident, q)
+        # A failed re-read is not evidence: keep the first answer.
+        if again is not None:
+            nodes = again
     me = ident["login"]
     out = []
     for pr in nodes:
+        repo = ident["repos"].get(pr["repository"]["nameWithOwner"].lower(), {})
+        pr["local_ci"] = repo.get("local_ci", False)
+        pr["ci_checks"] = repo.get("ci_checks", [])
         state, reason = classify(pr, me)
         commit = (pr["commits"]["nodes"] or [{}])[0].get("commit", {})
         threads = open_threads(pr, me)
@@ -878,13 +907,14 @@ def collect(ident):
         if approved and fb_open and state in ("mergeable", "approved"):
             reason = (f"approved with {fb_open} unanswered comment"
                       f"{'s' if fb_open > 1 else ''} — read before merging")
-        out.append({
+        row = {
             "identity": ident["name"],
             "repo": pr["repository"]["nameWithOwner"],
             "number": pr["number"],
             "title": pr["title"],
             "url": pr["url"],
             "sha7": (pr["headRefOid"] or "")[:7],
+            "head_sha": pr["headRefOid"] or "",
             # Branch names, so a consumer can act on the PR without a second
             # GitHub round trip. The conflict resolver checks out `head_ref` and
             # rebases it onto `base_ref`; `cross_repo` tells it the head lives in
@@ -897,11 +927,11 @@ def collect(ident):
             "reason": reason,
             # Who is actually on the hook. [] = nobody asked.
             "waiting_on": requested_reviewers(pr),
-            "on_me": state in ON_ME,
             "draft": pr["isDraft"],
             "mergeable": pr["mergeable"],
             "review_decision": review_decision(pr, me),
-            "ci": (commit.get("statusCheckRollup") or {}).get("state"),
+            "ci": steps.head_ci(pr),
+            "has_reviewers": ident["has_reviewers"],
             "unresolved_threads": len(threads),
             # The threads THEMSELVES, not just how many. Carried on every row
             # regardless of which state won classify(): a conflicted PR can also
@@ -924,10 +954,24 @@ def collect(ident):
             # when another state won the classify() race, so the cockpit can
             # show "also needs a re-request" on a conflicted PR.
             "stale_reviewers": stale_reviewers(pr, me),
+            # A change request on the current code that no later push answered
+            # with a re-request. The step table's input for "Address changes".
+            "changes_open": (pr["reviewDecision"] == "CHANGES_REQUESTED"
+                             and not answered_changes(pr, me)),
             "updated_at": pr["updatedAt"],
             "created_at": pr["createdAt"],
             "pushed_at": commit.get("committedDate"),
-        })
+        }
+        # The home page's one next step (steps.py). `on_me` follows from it.
+        row["local_ci"] = pr["local_ci"]
+        if row["ci"] == "SUCCESS":
+            row["ci_head"] = commit["oid"]
+            row["ci_checks"] = steps.passing_checks(pr)
+        row["next"] = steps.mine_step(row)
+        if row["next"]["step"] in ("verify", "verify_local"):
+            row["reason"] = row["next"]["why"]
+        row["on_me"] = row["next"]["step"] not in steps.WAIT_STEPS
+        out.append(row)
     return out
 
 
@@ -1055,6 +1099,8 @@ def main():
             "rerequest": sum(1 for p in prs if p["stale_reviewers"]),
             "comments": sum(1 for p in prs if p["unresolved_threads"]),
             "mergeable": sum(1 for p in prs if p["state"] == "mergeable"),
+            # Approved, but GitHub has not confirmed mergeability or CI passed.
+            "verify": sum(1 for p in prs if p["next"]["step"] == "verify"),
             "approved_with_unhandled": sum(1 for p in prs
                                            if p["approved_with_comments"] and p["feedback_unhandled"]),
         },

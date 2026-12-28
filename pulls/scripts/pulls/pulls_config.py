@@ -120,7 +120,15 @@ def normalise(raw):
             style = r.get("conflict_style") or "rebase"
             if style not in CONFLICT_STYLES:
                 raise ConfigError(f"{owner}/{name}: conflict_style must be rebase or merge, not {style!r}")
+            checks = r.get("ci_checks", [])
+            if not isinstance(checks, list) or any(not isinstance(c, str) or not c.strip() for c in checks):
+                raise ConfigError(f"{owner}/{name}: ci_checks must be an array of check run names")
+            local = r.get("local_ci", False)
+            if not isinstance(local, bool) or (local and checks):
+                raise ConfigError(f"{owner}/{name}: local_ci must be boolean and cannot override ci_checks")
             repos.append({
+                "local_ci": local,
+                "ci_checks": checks,
                 "name": name,
                 "full": f"{owner}/{name}",
                 "registered_repo": r.get("registered_repo") or name,
@@ -132,6 +140,9 @@ def normalise(raw):
         discovery = g.get("discovery") or "search"
         if discovery not in ("search", "list"):
             raise ConfigError(f"group {gid}: discovery must be search or list, not {discovery!r}")
+        prep = g.get("prep", True)
+        if not isinstance(prep, bool) and prep not in ("manual", "automatic"):
+            raise ConfigError(f"group {gid}: prep must be manual, automatic, true or false")
         groups.append({
             "id": gid,
             "label": g.get("label") or owner,
@@ -142,7 +153,8 @@ def normalise(raw):
             "repos": repos,
             "any_repo": bool(g.get("any_repo", False)),
             "discovery": discovery,
-            "prep": bool(g.get("prep", True)),
+            "prep": prep is not False,
+            "auto_prep": prep is True or prep == "automatic",
             "in_app_merge": bool(g.get("in_app_merge", False)) and bool(github["proxy"]),
             "shipped_lane": bool(g.get("shipped_lane", False)),
             "app_tagged": bool(g.get("app_tagged", False)),
@@ -275,6 +287,7 @@ def rails(cfg=None):
             "repos": {r["name"]: (r["registered_repo"], r["slug"]) for r in g["repos"]},
             "any_repo": g["any_repo"],
             "prep": g["prep"],
+            "auto_prep": g["auto_prep"],
             "gh_config_dir": g["gh_config_dir"],
             "credential": g["credential"],
             "queries": queries,
