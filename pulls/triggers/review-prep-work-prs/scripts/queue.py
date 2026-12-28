@@ -172,12 +172,8 @@ PRUNE_DIRS = [
     ("artifacts/pr-understanding/before-components", ".html"),
 ]
 
-# store-763-4cd3feb.json, builtin-store-1601-3c49e70.json, and the map files,
-# which key by REPO FOLDER instead: storefront-app-632-08f25d7.html. Both forms are
-# matched against the known keys below rather than a generic pattern, because a
-# greedy `[a-z]+` silently fails on a hyphenated folder name (it matched
-# `storefront` in `storefront-app-632` and then found no digits, so every map file was
-# skipped in the first version of this).
+# Match known slugs and registered repo folders before the PR number and head.
+# A generic prefix pattern would drop hyphenated folder names.
 ART_RE = re.compile(
     r"^(?:builtin-|workflow-)?(?P<key>.+?)-(?P<num>\d+)-(?P<sha>[0-9a-f]{6,})\."
 )

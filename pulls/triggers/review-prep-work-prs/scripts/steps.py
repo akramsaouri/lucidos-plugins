@@ -13,13 +13,14 @@ snapshot, and both are checked against the synthetic cases in tests/pulls/test_s
 `state` in my-prs.json keeps its own order: other rails gate on it. This table is
 additive and only decides what the home page shows.
 """
+import re
 from datetime import datetime, timezone
 
-import re
+import workflow
 
 # Steps that are NOT on me: the row waits on a person, a process, or GitHub.
 # `on_me` = step not in WAIT_STEPS, so the badge can never disagree with the page.
-WAIT_STEPS = frozenset({"draft", "checks", "verify", "waiting", "answered", "pool"})
+WAIT_STEPS = frozenset({"draft", "checks", "ci_off", "verify", "waiting", "answered", "pool"})
 
 NUDGE_DAYS = 7
 
@@ -54,7 +55,7 @@ def passing_checks(pr):
     """Require positive CI evidence. A review, neutral or skipped job alone never qualifies."""
     rollup = head_commit(pr).get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {}
-    if (pr.get("local_ci") or rollup.get("state") != "SUCCESS"
+    if (rollup.get("state") != "SUCCESS"
             or (contexts.get("pageInfo") or {}).get("hasNextPage") is not False):
         return []
     passed = {c["name"] for c in contexts.get("nodes") or [] if c and c.get("name")
@@ -70,6 +71,14 @@ def passing_checks(pr):
 def head_ci(pr):
     """Read only the final head, including after a mergeability retry."""
     raw = (head_commit(pr).get("statusCheckRollup") or {}).get("state")
+    proof = pr.get("workflow")
+    if proof:
+        if proof.get("result") == "FAILURE" or ci_class(raw) == "failed":
+            return "FAILURE"
+        if proof.get("result") == "PENDING" or ci_class(raw) == "running":
+            return "PENDING"
+        if proof.get("state") != "active" or proof.get("result") != "SUCCESS":
+            return None
     if raw == "SUCCESS" and not passing_checks(pr):
         return None
     return raw
@@ -148,10 +157,19 @@ def mine_step(row, now=None):
     m = norm_mergeable(row.get("mergeable"))
     ci = ci_class(row.get("ci"))
     head = full_head(row)
-    if ci == "passed" and (row.get("local_ci") or not head or row.get("ci_head") != head
-                           or not row.get("ci_checks")):
+    checks = row.get("ci_checks")
+    configured = bool(row.get("ci_workflow") or row.get("workflow"))
+    if workflow.bound(row):
+        result = row["workflow"].get("result")
+        if result == "FAILURE":
+            ci = "failed"
+        elif result == "PENDING" and ci != "failed":
+            ci = "running"
+    if ci == "passed" and (not head or row.get("ci_head") != head
+                           or not isinstance(checks, list) or not checks
+                           or any(not isinstance(c, str) or not c or "review" in c.lower() for c in checks)
+                           or (configured and not workflow.verified(row))):
         ci = "none"
-    local = row.get("local_ci") is True and head and m == "MERGEABLE" and ci == "none"
     base = row.get("base_ref") or "base"
     if m == "CONFLICTING":
         return step("conflicts", f"conflicts with {base}")
@@ -174,8 +192,8 @@ def mine_step(row, now=None):
             return step("checks", "approved, CI still running", "ci")
         if m == "MERGEABLE" and ci == "passed":
             return step("merge", "approved, GitHub says mergeable, CI passed")
-        if local:
-            return step("verify_local", "verify this head locally using the repository's CI instructions")
+        if workflow.bound(row) and row["workflow"].get("state") in workflow.DISABLED and m == "MERGEABLE":
+            return step("ci_off", "Approved · GitHub CI off", "github")
         return step("verify", "approved, but " + verify_why(m, ci), "github")
     waiting = row.get("waiting_on") or []
     if waiting:
@@ -192,8 +210,6 @@ def mine_step(row, now=None):
             return step("checks", "CI still running", "ci")
         if m == "MERGEABLE" and ci == "passed":
             return step("merge_unreviewed", "nobody asked for review; mergeable, CI passed")
-        if local:
-            return step("verify_local", "verify this head locally using the repository's CI instructions")
         return step("verify", verify_why(m, ci), "github")
     return step("request", "nobody has been asked to review")
 

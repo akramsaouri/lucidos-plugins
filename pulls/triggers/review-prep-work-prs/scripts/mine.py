@@ -45,6 +45,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import workflow  # noqa: E402
 import steps  # noqa: E402
 import detect  # noqa: E402  - puts scripts/pulls on sys.path
 import pulls_config  # noqa: E402  - identities and tokens; see gh_graphql below
@@ -892,11 +893,26 @@ def collect(ident):
         if again is not None:
             nodes = again
     me = ident["login"]
+
+    def get(path):
+        raw = detect.gh({**ident, "me": me}, "api", path)
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError:
+            return None
+
+    metadata = {}
     out = []
     for pr in nodes:
-        repo = ident["repos"].get(pr["repository"]["nameWithOwner"].lower(), {})
-        pr["local_ci"] = repo.get("local_ci", False)
+        full = pr["repository"]["nameWithOwner"]
+        repo = ident["repos"].get(full.lower(), {})
         pr["ci_checks"] = repo.get("ci_checks", [])
+        filename = repo.get("ci_workflow")
+        if filename:
+            if full not in metadata:
+                metadata[full] = workflow.metadata(get, full, filename)
+            pr["workflow"] = workflow.evidence(get, full, filename, metadata[full],
+                                               pr["number"], pr["headRefOid"], steps.passing_checks(pr))
         state, reason = classify(pr, me)
         commit = (pr["commits"]["nodes"] or [{}])[0].get("commit", {})
         threads = open_threads(pr, me)
@@ -963,12 +979,13 @@ def collect(ident):
             "pushed_at": commit.get("committedDate"),
         }
         # The home page's one next step (steps.py). `on_me` follows from it.
-        row["local_ci"] = pr["local_ci"]
+        if filename:
+            row.update(ci_workflow=filename, workflow=pr["workflow"])
         if row["ci"] == "SUCCESS":
             row["ci_head"] = commit["oid"]
             row["ci_checks"] = steps.passing_checks(pr)
         row["next"] = steps.mine_step(row)
-        if row["next"]["step"] in ("verify", "verify_local"):
+        if row["next"]["step"] in ("verify", "ci_off"):
             row["reason"] = row["next"]["why"]
         row["on_me"] = row["next"]["step"] not in steps.WAIT_STEPS
         out.append(row)

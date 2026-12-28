@@ -123,11 +123,12 @@ def normalise(raw):
             checks = r.get("ci_checks", [])
             if not isinstance(checks, list) or any(not isinstance(c, str) or not c.strip() for c in checks):
                 raise ConfigError(f"{owner}/{name}: ci_checks must be an array of check run names")
-            local = r.get("local_ci", False)
-            if not isinstance(local, bool) or (local and checks):
-                raise ConfigError(f"{owner}/{name}: local_ci must be boolean and cannot override ci_checks")
+            workflow = r.get("ci_workflow")
+            if workflow is not None and (not isinstance(workflow, str)
+                                         or not re.fullmatch(r"[a-zA-Z0-9_.-]+\.ya?ml", workflow)):
+                raise ConfigError(f"{owner}/{name}: ci_workflow must be a workflow filename")
             repos.append({
-                "local_ci": local,
+                "ci_workflow": workflow,
                 "ci_checks": checks,
                 "name": name,
                 "full": f"{owner}/{name}",

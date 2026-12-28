@@ -40,14 +40,14 @@ class Evidence(unittest.TestCase):
         for pr in (sample(), sample(CHECK, oid=OTHER), sample(CHECK, oid=None),
                    sample(CHECK, head=None, oid=None), sample(dict(CHECK, name="review")),
                    sample(dict(CHECK, conclusion="SKIPPED")), sample(dict(CHECK, status="QUEUED")),
-                   dict(sample(CHECK), local_ci=True), dict(sample(CHECK), ci_checks=["suite"])):
+                   dict(sample(CHECK), workflow={"state": "unknown"}), dict(sample(CHECK), ci_checks=["suite"])):
             self.assertIsNone(steps.head_ci(pr), pr)
         pr = dict(sample(CHECK, dict(CHECK, name="suite")), ci_checks=["tests", "suite"])
         self.assertEqual(steps.head_ci(pr), "SUCCESS")
         pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"]["hasNextPage"] = True
         self.assertIsNone(steps.head_ci(pr))
         for state in ("PENDING", "FAILURE"):
-            self.assertEqual(steps.head_ci(dict(sample(state=state), local_ci=True)), state)
+            self.assertEqual(steps.head_ci(dict(sample(state=state), workflow={"state": "disabled_manually"})), state)
 
 
 class Sweeps(unittest.TestCase):
@@ -73,7 +73,7 @@ class Sweeps(unittest.TestCase):
         self.group.pop("prep")
         self.assertTrue(pulls_config.rails(pulls_config.normalise(self.raw))[0]["auto_prep"])
         for bad in (dict(prep="off"), dict(repos=[dict(name="client", ci_checks="test")]),
-                    dict(repos=[dict(name="client", local_ci=True, ci_checks=["test"])])):
+                    dict(repos=[dict(name="client", ci_workflow="../bad.yml")])):
             with self.assertRaises(pulls_config.ConfigError):
                 pulls_config.normalise(dict(self.raw, groups=[dict(self.group, **bad)]))
 
@@ -121,3 +121,46 @@ class Sweeps(unittest.TestCase):
             row, = self.mine.collect(ident)
             self.assertTrue(row["approved_with_comments"])
             self.assertEqual((row["feedback_unhandled"], row["next"]["step"], row["on_me"]), (1, "feedback", True))
+
+    def test_workflow_evidence_is_scoped_to_identity_pr_attempt_and_head(self):
+        ident, = self.mine.load_identities()
+        ident["repos"]["example/client"].update(ci_workflow="build.yml", ci_checks=["tests"])
+        meta = dict(id=1, path=".github/workflows/build.yml", state="active")
+        run = dict(workflow_id=1, run_number=1, id=2, run_attempt=3, event="pull_request",
+                   pull_requests=[dict(number=1, head=dict(sha=HEAD))], head_sha=HEAD,
+                   status="completed", conclusion="success")
+        job = dict(name="tests", head_sha=HEAD, run_id=2, run_attempt=3, status="completed", conclusion="success")
+
+        def sweep(metadata=meta, latest=run, check=job, total=1, pr=None):
+            def get(rail, api, path):
+                self.assertEqual((rail["me"], api), ("viewer", "api"))
+                self.assertTrue(path.startswith("repos/example/client/actions/"))
+                if path.endswith("workflows/build.yml"):
+                    return json.dumps(metadata)
+                if "/workflows/1/runs?" in path:
+                    self.assertIn("head_sha=" + HEAD, path)
+                    return json.dumps(dict(total_count=total, workflow_runs=[latest]))
+                self.assertIn("/runs/2/attempts/3/jobs?", path)
+                return json.dumps(dict(total_count=1, jobs=[check]))
+
+            with patch.object(self.detect, "gh", side_effect=get), \
+                    patch.object(self.mine, "gh_graphql", return_value=[pr or sample(CHECK)]):
+                row, = self.mine.collect(ident)
+                self.assertEqual(row["on_me"], row["next"]["step"] not in steps.WAIT_STEPS)
+                return row["next"]["step"]
+
+        self.assertEqual(sweep(), "merge")
+        for state in ("disabled_manually", "disabled_inactivity"):
+            self.assertEqual(sweep(dict(meta, state=state)), "ci_off")
+            self.assertEqual(sweep(dict(meta, state=state), latest=dict(run, conclusion="failure")), "ci")
+        for bad in (None, {}, dict(meta, state="deleted"), dict(meta, path=".github/workflows/other.yml")):
+            self.assertEqual(sweep(bad), "verify")
+        for bad in (dict(run, head_sha=OTHER), dict(run, workflow_id=2), dict(run, pull_requests=[]),
+                    dict(run, event="push"), dict(run, conclusion="skipped")):
+            self.assertEqual(sweep(latest=bad), "verify")
+        for bad in (dict(job, name="review"), dict(job, head_sha=OTHER), dict(job, run_attempt=1),
+                    dict(job, conclusion="skipped")):
+            self.assertEqual(sweep(check=bad), "verify")
+        self.assertEqual(sweep(total=2), "verify")
+        self.assertEqual(sweep(latest=dict(run, status="in_progress")), "checks")
+        self.assertEqual(sweep(pr=sample(dict(CHECK, name="review"))), "verify")
