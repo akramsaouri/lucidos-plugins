@@ -51,7 +51,8 @@ class StepsTest(unittest.TestCase):
             ("merge", {}), ("verify", dict(mergeable="UNKNOWN")), ("verify", dict(ci=None)),
             ("verify", dict(ci_head=OTHER)), ("verify", dict(head_sha=None)),
             ("verify", dict(ci_checks=["review"])), ("verify", dict(ci_checks=[])),
-            ("feedback", dict(feedback_unhandled=1)), ("checks", dict(ci="PENDING")),
+            ("merge", dict(ci_checks=["Build Preview"])), ("verify", dict(ci_checks=["Preview review"])),
+            ("verify", dict(ci_checks=[" "])), ("feedback", dict(feedback_unhandled=1)), ("checks", dict(ci="PENDING")),
             ("merge_unreviewed", dict(review_decision=None, has_reviewers=False)),
             ("request", dict(review_decision=None)), ("waiting", dict(review_decision=None, waiting_on=["team"])),
             ("nudge", dict(review_decision=None, waiting_on=["team"], updated_at=OLD)),
@@ -174,7 +175,7 @@ async function test({p=row,user='viewer',state='active',latest=run,checks=[check
   await test({...solo,reload:()=>({...ws,hasReviewers:true})});
   await test({...solo,reload:()=>confirms ? {...ws,hasReviewers:true} : ws,confirmed:1});
   await test({reload:()=>confirms ? {...ws,inAppMerge:null} : ws,confirmed:1});
-  const custom=['custom suite'];
+  const custom=['Build Preview'];
   const mapped={p:{...row,ci_checks:custom,workflow:{...row.workflow,checks:custom}},
     checks:[{...check,name:custom[0]}]};
   await test(mapped);

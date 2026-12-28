@@ -42,6 +42,9 @@ class Evidence(unittest.TestCase):
                    sample(dict(CHECK, conclusion="SKIPPED")), sample(dict(CHECK, status="QUEUED")),
                    dict(sample(CHECK), workflow={"state": "unknown"}), dict(sample(CHECK), ci_checks=["suite"])):
             self.assertIsNone(steps.head_ci(pr), pr)
+        for name, expected in (("Build Preview", "SUCCESS"), ("deploy-preview", "SUCCESS"),
+                               ("preview review", None), ("CodeReview", None)):
+            self.assertEqual(steps.head_ci(dict(sample(dict(CHECK, name=name)), ci_checks=[name])), expected)
         pr = dict(sample(CHECK, dict(CHECK, name="suite")), ci_checks=["tests", "suite"])
         self.assertEqual(steps.head_ci(pr), "SUCCESS")
         pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"]["hasNextPage"] = True
@@ -164,6 +167,13 @@ class Sweeps(unittest.TestCase):
         self.assertEqual(sweep(total=2), "verify")
         self.assertEqual(sweep(latest=dict(run, status="in_progress")), "checks")
         self.assertEqual(sweep(pr=sample(dict(CHECK, name="review"))), "verify")
+        config = ident["repos"]["example/client"]
+        config["ci_checks"] = []
+        both = sample(CHECK, dict(CHECK, name="build"))
+        self.assertEqual(sweep(pr=both), "merge")
+        self.assertEqual(sweep(pr=both, check=dict(job, name="unrelated")), "verify")
+        config["ci_checks"] = ["build", "tests"]
+        self.assertEqual(sweep(pr=both), "verify")
 
     def test_null_aggregate_does_not_hide_requested_changes(self):
         ident, = self.mine.load_identities()

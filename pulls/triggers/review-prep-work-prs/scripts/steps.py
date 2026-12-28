@@ -51,6 +51,11 @@ def head_commit(pr):
     return commit if re.fullmatch("[0-9a-f]{40}", head) and commit.get("oid") == head else {}
 
 
+def ci_name(name):
+    # A configured "Build Preview" is a CI job. "Preview review" still is not.
+    return isinstance(name, str) and bool(name.strip()) and "review" not in name.lower().replace("preview", "")
+
+
 def passing_checks(pr):
     """Require positive CI evidence. A review, neutral or skipped job alone never qualifies."""
     rollup = head_commit(pr).get("statusCheckRollup") or {}
@@ -60,7 +65,7 @@ def passing_checks(pr):
         return []
     passed = {c["name"] for c in contexts.get("nodes") or [] if c and c.get("name")
               and c.get("status") == "COMPLETED" and c.get("conclusion") == "SUCCESS"
-              and not re.search("review", c["name"], re.I)}
+              and ci_name(c["name"])}
     required = pr.get("ci_checks")
     if required:
         return required if passed.issuperset(required) else []
@@ -167,7 +172,7 @@ def mine_step(row, now=None):
             ci = "running"
     if ci == "passed" and (not head or row.get("ci_head") != head
                            or not isinstance(checks, list) or not checks
-                           or any(not isinstance(c, str) or not c or "review" in c.lower() for c in checks)
+                           or any(not ci_name(c) for c in checks)
                            or (configured and not workflow.verified(row))):
         ci = "none"
     base = row.get("base_ref") or "base"

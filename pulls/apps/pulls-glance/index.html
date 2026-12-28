@@ -227,7 +227,7 @@
     if (ci !== 'passed') return ci;
     const head = fullHead(row);
     return workflowVerified(row) && head && row.ci_head === head && Array.isArray(row.ci_checks)
-      && row.ci_checks.length && row.ci_checks.every(name => typeof name === 'string' && name && !/review/i.test(name))
+      && row.ci_checks.length && row.ci_checks.every(name => typeof name === 'string' && name.trim() && !/review/i.test(name.replace(/preview/gi, '')))
       ? 'passed' : 'none';
   }
 

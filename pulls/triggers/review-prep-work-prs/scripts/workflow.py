@@ -32,7 +32,7 @@ def complete_page(doc, key):
     return []
 
 
-def evidence(get, repo, filename, meta, number, head, checks):
+def evidence(get, repo, filename, meta, number, head, checks, *, require_all=True):
     """Bind the latest PR run and its successful jobs to the configured workflow."""
     workflow_id, state = meta
     proof = dict(repo=repo, file=filename, workflow_id=workflow_id, state=state,
@@ -69,6 +69,10 @@ def evidence(get, repo, filename, meta, number, head, checks):
     if state != "active":
         return proof
     jobs = complete_page(get(f"{actions}/runs/{rid}/attempts/{attempt}/jobs?per_page=100"), "jobs")
+    if not require_all:
+        # The default names are alternatives. A separate workflow on the same
+        # commit may own one of them, so retain only this attempt's jobs.
+        checks = [name for name in checks if any(job.get("name") == name for job in jobs)]
     for name in checks:
         matches = [job for job in jobs if job.get("name") == name]
         if len(matches) != 1:

@@ -910,7 +910,8 @@ def collect(ident):
             if full not in metadata:
                 metadata[full] = workflow.metadata(get, full, filename)
             pr["workflow"] = workflow.evidence(get, full, filename, metadata[full],
-                                               pr["number"], pr["headRefOid"], steps.passing_checks(pr))
+                                               pr["number"], pr["headRefOid"], steps.passing_checks(pr),
+                                               require_all=bool(pr["ci_checks"]))
         state, reason = classify(pr, me)
         commit = (pr["commits"]["nodes"] or [{}])[0].get("commit", {})
         threads = open_threads(pr, me)
@@ -978,7 +979,7 @@ def collect(ident):
             row.update(ci_workflow=filename, workflow=pr["workflow"])
         if row["ci"] == "SUCCESS":
             row["ci_head"] = commit["oid"]
-            row["ci_checks"] = steps.passing_checks(pr)
+            row["ci_checks"] = pr["workflow"]["checks"] if filename else steps.passing_checks(pr)
         row["next"] = steps.mine_step(row)
         if row["next"]["step"] in ("verify", "ci_off"):
             row["reason"] = row["next"]["why"]
