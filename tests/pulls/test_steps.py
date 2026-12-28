@@ -1,0 +1,195 @@
+"""Synthetic parity tests for both snapshot generations, the widget and the live merge gate."""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import textwrap
+import unittest
+
+sys.dont_write_bytecode = True
+PLUGIN = Path(__file__).resolve().parents[2] / "pulls"
+sys.path.insert(0, str(PLUGIN / "triggers/review-prep-work-prs/scripts"))
+import steps
+
+APP = (PLUGIN / "apps/review-cockpit/index.html").read_text()
+WIDGET = (PLUGIN / "apps/pulls-glance/index.html").read_text()
+HEAD = "a" * 40
+OTHER = HEAD[:7] + "b" * 33
+GREEN = dict(repo="example/client", number=1, review_decision="APPROVED", mergeable="MERGEABLE",
+             head_sha=HEAD, sha7=HEAD[:7], ci_head=HEAD, ci="SUCCESS", ci_checks=["tests"])
+PROOF = dict(file="build.yml", workflow_id=1, repo=GREEN["repo"], number=1, state="active",
+             head_sha=HEAD, run_id=2, attempt=3, checks=["tests"], result="SUCCESS")
+ACTIVE = dict(GREEN, ci_workflow="build.yml", workflow=PROOF)
+OFF = dict(ACTIVE, workflow=dict(PROOF, state="disabled_manually", result=None))
+NOW = datetime(2000, 2, 1, tzinfo=timezone.utc)
+OLD = "2000-01-01T00:00:00Z"
+
+
+def block(src):
+    return textwrap.dedent(src.split("/* STEPS:BEGIN */")[1].split("/* STEPS:END */")[0]).strip()
+
+
+def node(source, data):
+    result = subprocess.run(["node", "-e", source], input=json.dumps(data), text=True, capture_output=True)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+
+
+class StepsTest(unittest.TestCase):
+    def test_sweep_app_and_widget_agree(self):
+        self.assertEqual(block(APP), block(WIDGET))
+        cases = []
+
+        def add(want, row, review=False):
+            got = (steps.review_step if review else steps.mine_step)(row, NOW)
+            self.assertEqual(want, got["step"], row)
+            cases.append(dict(row=row, review=review, got=got, todo=want not in steps.WAIT_STEPS))
+
+        for step, updates in [
+            ("merge", {}), ("verify", dict(mergeable="UNKNOWN")), ("verify", dict(ci=None)),
+            ("verify", dict(ci_head=OTHER)), ("verify", dict(head_sha=None)),
+            ("verify", dict(ci_checks=["review"])), ("verify", dict(ci_checks=[])),
+            ("feedback", dict(feedback_unhandled=1)), ("checks", dict(ci="PENDING")),
+            ("merge_unreviewed", dict(review_decision=None, has_reviewers=False)),
+            ("request", dict(review_decision=None)), ("waiting", dict(review_decision=None, waiting_on=["team"])),
+            ("nudge", dict(review_decision=None, waiting_on=["team"], updated_at=OLD)),
+        ]:
+            add(step, dict(GREEN, **updates))
+        add("verify", dict(sha7=HEAD[:7], ci="SUCCESS", review_decision="APPROVED", mergeable=True))
+        add("merge", ACTIVE)
+        for change in (dict(head_sha=OTHER), dict(repo="other/client"), dict(state="unknown"),
+                       dict(file="other.yml"), dict(attempt=0), dict(number=2), dict(checks=["review"])):
+            add("verify", dict(ACTIVE, workflow=dict(PROOF, **change)))
+        for step, updates in [
+            ("ci_off", {}), ("ci_off", dict(ci=None)), ("verify", dict(mergeable=None)),
+            ("draft", dict(draft=True)), ("conflicts", dict(mergeable=False)),
+            ("address", dict(unresolved_threads=1)), ("address", dict(changes_open=True)),
+            ("rerequest", dict(stale_reviewers=[dict(login="reviewer")])),
+            ("feedback", dict(feedback_unhandled=1)), ("ci", dict(ci="FAILURE")),
+            ("checks", dict(ci="PENDING")), ("request", dict(review_decision=None)),
+        ]:
+            add(step, dict(OFF, **updates))
+        add("ci_off", dict(OFF, workflow=dict(OFF["workflow"], state="disabled_inactivity")))
+        add("review", {}, True)
+        add("rereview", dict(my_review=dict(kind="comment")), True)
+        add("pool", dict(assigned=False), True)
+        add("answered", dict(reviewed_current=True, author="contributor"), True)
+        add("nudge", dict(reviewed_current=True, updated_at=OLD), True)
+        model = WIDGET[WIDGET.index("const BUCKETS ="):WIDGET.index("function asOf(")]
+        node(model + """
+const assert = require('node:assert/strict');
+const {cases, stamp} = JSON.parse(require('fs').readFileSync(0));
+const now = Date.parse(stamp);
+for (const {row, review, got, todo} of cases) {
+  const variants = [undefined, got];
+  if (!review) variants.push({step:'merge'}, {step:'verify_local'}, {step:'ci_off'});
+  for (const next of variants) {
+    const p = {...row, next};
+    const step = review ? (p.next || stepForReview(p, now)) : nextForMine(p, now);
+    assert.deepEqual(step, got);
+    const m = model(review ? [] : [p], review ? [p] : [], now);
+    assert.equal(m.items.length, +todo);
+    assert.equal(m.counts.merge, +['merge','merge_unreviewed'].includes(got.step));
+    if (got.step === 'ci_off') assert.equal(mergeVerified(p), false);
+  }
+}
+""", dict(cases=cases, stamp=NOW.isoformat()))
+
+    def test_findings_need_same_owner_and_full_head(self):
+        joins = "\n".join(re.findall(r"function (?:sameReviewPr|sameReviewHead|ownerRepo)\(.*?\n}", APP, re.S))
+        node(joins + """
+const assert = require('node:assert/strict');
+const {row, other} = JSON.parse(require('fs').readFileSync(0));
+const pr = {...row, repo:'client', url:'https://github.com/example/client/pull/1'};
+assert.ok(sameReviewPr(pr,row) && sameReviewHead(pr,row));
+assert.ok(!sameReviewPr(pr,{...row,repo:'other/client'}));
+assert.ok(!sameReviewPr(pr,{...row,number:2}));
+assert.ok(!sameReviewHead(pr,{...row,head_sha:other}));
+assert.ok(!sameReviewHead(pr,{...row,head_sha:null}));
+""", dict(row=GREEN, other=OTHER))
+
+    def test_merge_preflight_and_confirm(self):
+        merge = APP[APP.index("let MERGING ="):APP.index("/* Ask the rail to review one PR")]
+        node(block(APP) + "\n" + merge + """
+const assert = require('node:assert/strict');
+const {row, other, off} = JSON.parse(require('fs').readFileSync(0));
+const sha = row.head_sha;
+const ws = {who:'viewer', repos:[{full:row.repo,ci_workflow:row.ci_workflow}],inAppMerge:{proxy:'fixture'}};
+const workspaceOf = () => 'example', wsMeta = () => ws, isMe = () => false;
+const render = () => {}, resolveKey = () => 'test';
+const pr = {state:'open', head:{sha}, mergeable:true, mergeable_state:'clean'};
+const run = {id:2,run_attempt:3,run_number:1,head_sha:sha,event:'pull_request',workflow_id:1,
+  pull_requests:[{number:1,head:{sha}}],status:'completed',conclusion:'success'};
+const check = {name:'tests',head_sha:sha,status:'completed',conclusion:'success'};
+const approval = {user:{login:'reviewer'},state:'APPROVED',commit_id:sha};
+let answers, writes, confirms, ok;
+const lucidos = {ui:{toast(){},confirm(){confirms++;return ok}},events:{emit(){}},proxy:()=>({
+  fetch:async (path,opts)=>{
+    if (opts.method === 'PUT') writes.push(JSON.parse(opts.body));
+    return {status:200,json:async()=>answers.shift()};
+  }
+})};
+async function test({p=row,user='viewer',state='active',latest=run,checks=[check],reviews=[approval],
+                     live=pr,confirm=true,expected=0}={}) {
+  answers=[{login:user}, live, {id:1,path:'.github/workflows/build.yml',state},
+    {total_count:1,workflow_runs:[latest]}, {total_count:checks.length,check_runs:checks},reviews,{merged:true}];
+  writes=[]; confirms=0; ok=confirm; MERGING.clear();
+  await requestMerge({...p,next:{step:'merge'}});
+  assert.equal(confirms, +(!confirm || expected>0));
+  assert.equal(writes.length,expected);
+  if (expected) assert.equal(writes[0].sha,sha);
+}
+(async()=>{
+  await test({expected:1});
+  await test({confirm:false});
+  await test({user:'another'});
+  await test({p:off});
+  await test({state:'disabled_manually'});
+  await test({latest:{...run,run_attempt:4}});
+  await test({live:{...pr,head:{sha:other}}});
+  await test({reviews:[]});
+  await test({reviews:[{...approval,commit_id:other}]});
+  for(const checks of [[],[{...check,name:'review'}],[{...check,head_sha:other}],
+      [{...check,conclusion:'skipped'}],[{...check,status:'in_progress'}],[{...check,conclusion:'failure'}]])
+    await test({checks});
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", dict(row=ACTIVE, other=OTHER, off=OFF))
+
+    def test_activity_read_only_identity_and_fallback(self):
+        activity = APP[APP.index("const ACTIVITY_QUERY"):APP.index("let ACTIVITY_SEQ")]
+        node(activity + """
+const assert = require('node:assert/strict');
+const p = {repo:'example/client',number:1,
+  feedback:[{kind:'review_body',review_state:'APPROVED',excerpt:'Saved suggestion'}]};
+const ws = {who:'viewer'};
+const workspaceOf = () => 'example', wsMeta = () => ws;
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const LINK_TARGET = '_blank';
+const empty = {totalCount:0,nodes:[]};
+const pr = {reviews:{totalCount:1,nodes:[{state:'APPROVED',body:'A suggestion'}]},
+  comments:empty,reviewThreads:empty};
+let login='other', calls=0;
+async function ghFetch(proxy,path,opts) {
+  calls++;
+  assert.equal(proxy,'test');
+  assert.equal(path,'/graphql');
+  const {query,variables}=JSON.parse(opts.body);
+  assert.ok(query.startsWith('query(') && !query.includes('mutation'));
+  assert.deepEqual(variables,{owner:'example', name:'client', n:1});
+  return {status:200,body:{data:{viewer:{login},repository:{pullRequest:pr}}}};
+}
+(async()=>{
+  await assert.rejects(fetchActivity(p));
+  assert.equal(calls,0);
+  assert.equal(savedActivity(p).items[0].body,'Saved suggestion');
+  ws.ghProxy='test';
+  await assert.rejects(fetchActivity(p));
+  login=ws.who;
+  const {items}=await fetchActivity(p);
+  assert.equal(items[0].state,'APPROVED');
+  assert.equal(items[0].body,'A suggestion');
+  assert.doesNotMatch(mdHtml('<img src=x> [bad](javascript:alert(0))'), /<img|<a /);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", {})
