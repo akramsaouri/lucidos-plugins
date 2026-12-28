@@ -116,6 +116,8 @@ class Sweeps(unittest.TestCase):
                      repos=[dict(name="api", ci_workflow="build.yml", auto_resolve_conflicts=True)])
         raw = dict(me=["viewer", "second"], groups=[self.group, group])
         Path(pulls_config.config_path()).write_text(json.dumps(raw))
+        # Importing mine can cache the single-group setup at this same path.
+        self.enterContext(patch.object(pulls_config, "_CACHE", {}))
         first, second = self.mine.load_identities()
         self.assertEqual(first["groups"], ["example-viewer"])
         self.assertEqual(second["groups"], ["example-second"])
