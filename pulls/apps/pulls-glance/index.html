@@ -47,8 +47,8 @@
     line-height: 1.4; transition: background-color var(--duration-fast); }
   @media (hover: hover) { .row:hover { background: var(--bg-tertiary); } }
   .pr-title { font-size: var(--font-size-md); font-weight: 500; color: var(--text-primary);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pr-meta { font-size: var(--font-size-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    overflow-wrap: anywhere; }
+  .pr-meta { font-size: var(--font-size-xs); color: var(--text-muted); overflow-wrap: anywhere; }
   html[data-font-bold="none"] .big, html[data-font-bold="none"] .bar-run-count { color: var(--text-strong); }
 
   .row.entering { animation: rise var(--duration-slow) both; animation-delay: calc(var(--i) * var(--duration-fast) / 3); }
@@ -62,7 +62,7 @@
   .id { display: none; align-items: center; gap: var(--space-xs); min-width: 0; line-height: 1; }
   .id img { inline-size: 1rem; block-size: 1rem; flex: none; border-radius: var(--radius-sm); }
   .id span { min-width: 0; font-size: var(--font-size-xs); color: var(--text-muted);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    line-height: 1.4; }
   html[data-widget-size], html[data-widget-size] body, html[data-widget-size] main { height: 100%; }
   html[data-widget-size] main { grid-template-rows: auto auto minmax(0, 1fr); gap: var(--space-sm); }
   html[data-widget-size] .id { display: flex; }
@@ -84,12 +84,30 @@
   html[data-widget-size="medium"] .head { grid-template-rows: auto 1fr; }
   html[data-widget-size="medium"] .rows { display: none; }
 
-  /* Large: rows that do not fit wrap into a second column the tile clips, so a
-     narrow board drops whole rows instead of cutting one in half. */
+  /* Keep the timestamp or an error alongside the counts on short tiles.
+     The waiting summary can otherwise push the bar labels out of view. */
+  @media (max-height: 11rem) {
+    html[data-widget-size="medium"] .meta span:not(:last-child),
+    html[data-widget-size="medium"] .err:not(:empty) ~ .meta { display: none; }
+  }
+
+  @media (max-width: 22rem) {
+    /* A three-digit count can put “on you” on a second line. Reserve that
+       line and let the foot use the remaining space for read errors. */
+    html[data-widget-size="medium"] body { padding: var(--space-md); }
+    html[data-widget-size] .head { gap: 0 var(--space-sm); }
+    html[data-widget-size] .hero { flex-wrap: wrap; gap: 0 var(--space-xs); }
+    html[data-widget-size] .big { font-size: 2rem; }
+  }
+
+  /* Only whole rows. If even the first is too tall, show its number and
+     bucket in the same space, leaving the full row measurable on resize. */
   html[data-widget-size="large"] .head { margin-bottom: calc(var(--space-xl) - var(--space-sm)); }
-  html[data-widget-size="large"] .rows { display: flex; flex-direction: column; flex-wrap: wrap;
-    align-content: flex-start; overflow: hidden; min-height: 0; }
-  html[data-widget-size="large"] .row { width: 100%; }
+  html[data-widget-size="large"] .rows { position: relative; display: block; min-height: 0; overflow: hidden; }
+  .pr-short { display: none; }
+  html[data-widget-size="large"] .pr-short { display: block; position: absolute; inset: 0 0 auto;
+    padding: var(--space-xs) var(--space-sm); font-size: var(--font-size-sm); visibility: hidden; }
+  html[data-widget-size="large"] .pr-title { font-size: var(--font-size-sm); }
 </style>
 </head>
 <body>
@@ -113,11 +131,23 @@
   lucidos.sse.connect();
   const $ = id => document.getElementById(id);
   const esc = s => lucidos.utils.escapeHtml(String(s == null ? '' : s));
-  /* Everything here belongs to the Pulls app (review-cockpit), which this plugin doesn't ship. */
+  /* Everything here belongs to the Pulls app (review-cockpit), which ships alongside this widget. */
   const APP = 'review-cockpit';
   const MINE = 'artifacts/review-cockpit/my-prs.json';
   const QUEUE = 'artifacts/review-cockpit/review-queue.json';
   const ROWS = 4;
+  const list = $('rows');
+  function fitRows() {
+    const fixed = document.documentElement.dataset.widgetSize === 'large';
+    const end = list.clientHeight;
+    for (const row of list.children) {
+      row.style.visibility = fixed && row.offsetTop + row.offsetHeight > end ? 'hidden' : '';
+    }
+    const short = list.querySelector('.pr-short');
+    if (short) short.style.visibility = fixed && list.firstElementChild.offsetHeight > end
+      && short.offsetHeight <= end ? 'visible' : '';
+  }
+  const rowSizes = new ResizeObserver(fitRows);
 
   let present = true;
   const open = () => { if (present) lucidos.ui.navigate('app', { app_id: APP }); };
@@ -136,52 +166,181 @@
   ];
   const RANK = Object.fromEntries(BUCKETS.map((b, i) => [b.key, i]));
 
-  /* Mirrors Pulls (review-cockpit), so this count matches its badge. */
-  const ciFailed = p => /FAIL|ERROR|TIMED_OUT|CANCELL?ED/.test(String(p.ci || '').toUpperCase());
-  const approved = p => String(p.review_decision || '').toUpperCase() === 'APPROVED'
-    || (!p.review_decision && (p.approvals || []).length > 0);
-  function mineAction(p) {
-    if (p.draft || p.state === 'draft') return null;
-    if (p.mergeable === 'CONFLICTING' || p.state === 'conflict') return 'conflicts';
-    if (ciFailed(p)) return 'ci';
-    if ((p.unresolved_threads || (p.threads || []).length || 0) > 0) return 'comments';
-    if ((p.stale_reviewers || []).length) return 'rerequest';
-    if (approved(p) && p.mergeable === 'MERGEABLE') return 'merge';
-    return null;
+  /* The sweeps write each PR's one next step (`next.step`, computed in
+     triggers/review-prep-work-prs/scripts/steps.py). A step in this set waits on
+     someone or something else; every other step is on you. Pulls' To do counts
+     the same set over the same files, so the two numbers match. */
+  /* Keep this fallback identical to Pulls. test_steps.py checks both copies. */
+  /* STEPS:BEGIN */
+  const WAIT_STEPS = new Set(['draft', 'checks', 'ci_off', 'verify', 'waiting', 'answered', 'pool']);
+  const NUDGE_DAYS = 7;
+
+  /* MERGEABLE | CONFLICTING | UNKNOWN, whatever spelling the source used: GraphQL
+   * enums, REST booleans, `mergeable_state` words, or a lowercase copy of the
+   * sweep's own `state`. Only a positive answer is MERGEABLE. */
+  function normMergeable(v) {
+    if (v === true) return 'MERGEABLE';
+    if (v === false) return 'CONFLICTING';
+    const s = String(v ?? '').trim().toUpperCase();
+    if (s === 'MERGEABLE' || s === 'CLEAN') return 'MERGEABLE';
+    if (s === 'CONFLICTING' || s === 'DIRTY') return 'CONFLICTING';
+    return 'UNKNOWN';
   }
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const REASON = {
-    conflicts: () => 'Merge conflicts',
-    ci: () => 'CI failing',
-    comments: p => plural(p.unresolved_threads || (p.threads || []).length, 'unresolved thread'),
-    rerequest: () => 'Re-request review',
-    merge: () => 'Ready to merge',
-  };
+
+  /* passed | failed | running | none. `none` (no CI result) is NOT a pass. */
+  function ciClass(v) {
+    const s = String(v ?? '').trim().toUpperCase();
+    if (!s || s === 'NONE') return 'none';
+    if (/FAIL|ERROR|TIMED_OUT|CANCEL/.test(s)) return 'failed';
+    if (/PENDING|RUNNING|IN_PROGRESS|QUEUED|EXPECTED|WAITING/.test(s)) return 'running';
+    if (s === 'SUCCESS') return 'passed';
+    return 'none';
+  }
+
+  function fullHead(row) {
+    const sha = row.head_sha;
+    return typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha) && sha.slice(0, 7) === row.sha7 ? sha : '';
+  }
+
+  const positive = n => Number.isSafeInteger(n) && n > 0;
+  function workflowBound(row) {
+    const proof = row.workflow;
+    return !!row.ci_workflow && proof?.file === row.ci_workflow && positive(proof.workflow_id)
+      && !!row.repo && proof.repo === row.repo && positive(row.number) && proof.number === row.number
+      && !!fullHead(row) && proof.head_sha === row.head_sha;
+  }
+
+  function workflowVerified(row) {
+    if (!row.ci_workflow && !row.workflow) return true;
+    const proof = row.workflow;
+    return workflowBound(row) && proof.state === 'active' && proof.result === 'SUCCESS'
+      && positive(proof.run_id) && positive(proof.attempt)
+      && JSON.stringify(proof.checks) === JSON.stringify(row.ci_checks);
+  }
+
+  /* A green rollup alone can be a review. Require the sweep's check names and full head. */
+  function headCi(row) {
+    const ci = ciClass(row.ci);
+    const result = workflowBound(row) && row.workflow.result;
+    if (result === 'FAILURE' || ci === 'failed') return 'failed';
+    if (result === 'PENDING' || ci === 'running') return 'running';
+    if (ci !== 'passed') return ci;
+    const head = fullHead(row);
+    return workflowVerified(row) && head && row.ci_head === head && Array.isArray(row.ci_checks)
+      && row.ci_checks.length && row.ci_checks.every(name => typeof name === 'string' && name.trim() && !/review/i.test(name.replace(/preview/gi, '')))
+      ? 'passed' : 'none';
+  }
+
+  function stepAgeDays(row, now) {
+    const t = Date.parse(row.updated_at || row.pushed_at || row.created_at || '');
+    return Number.isFinite(t) ? (now - t) / 86400000 : 0;
+  }
+
+  function verifyWhy(m, ci) {
+    const gaps = [];
+    if (m !== 'MERGEABLE') gaps.push("GitHub hasn't confirmed it's mergeable");
+    if (ci !== 'passed') gaps.push(ci === 'none' ? 'no CI result on the head' : `CI is ${ci}`);
+    return gaps.join('; ');
+  }
+
+  function stepForMine(row, now = Date.now()) {
+    const st = (step, why, wait_on = null) => ({ step, why, wait_on });
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    if (row.draft) return st('draft', 'still being written');
+    const m = normMergeable(row.mergeable);
+    const ci = headCi(row);
+    if (m === 'CONFLICTING') return st('conflicts', `conflicts with ${row.base_ref || 'base'}`);
+    if (ci === 'failed') return st('ci', 'CI failed on the head');
+    const threads = row.unresolved_threads || (row.threads || []).length;
+    if (threads) return st('address', plural(threads, 'unresolved comment thread'));
+    const stale = row.stale_reviewers || [];
+    if (stale.length) {
+      const who = stale.slice(0, 3).map(s => s.login || '?').join(', ');
+      return st('rerequest', `pushed since ${who} reviewed, nobody is looking at this code`);
+    }
+    if (row.changes_open ?? row.state === 'changes') return st('address', 'changes requested on this head');
+    const d = String(row.review_decision || '').toUpperCase();
+    const approved = d ? d === 'APPROVED' : !!(row.approvals || []).length;
+    if (approved) {
+      const fb = row.feedback_unhandled || 0;
+      if (fb) return st('feedback', `approved with ${plural(fb, 'unanswered comment')}, read before merging`);
+      if (ci === 'running') return st('checks', 'approved, CI still running', 'ci');
+      if (m === 'MERGEABLE' && ci === 'passed') return st('merge', 'approved, GitHub says mergeable, CI passed');
+      if (m === 'MERGEABLE' && workflowBound(row)
+          && ['disabled_manually', 'disabled_inactivity'].includes(row.workflow.state)) {
+        return st('ci_off', 'Approved · GitHub CI off', 'github');
+      }
+      return st('verify', `approved, but ${verifyWhy(m, ci)}`, 'github');
+    }
+    const waiting = row.waiting_on || [];
+    if (waiting.length) {
+      const who = waiting.slice(0, 3).join(', ');
+      const age = stepAgeDays(row, now);
+      if (age >= NUDGE_DAYS) return st('nudge', `waiting on ${who} for ${Math.floor(age)} days`);
+      return st('waiting', `waiting on ${who}`, who);
+    }
+    const unreviewed = !(row.approvals || []).length && !d;
+    if (unreviewed && row.has_reviewers === false) {
+      if (ci === 'running') return st('checks', 'CI still running', 'ci');
+      if (m === 'MERGEABLE' && ci === 'passed') {
+        return st('merge_unreviewed', 'nobody asked for review; mergeable, CI passed');
+      }
+      return st('verify', verifyWhy(m, ci), 'github');
+    }
+    return st('request', 'nobody has been asked to review');
+  }
+
+  function stepForReview(q, now = Date.now()) {
+    const st = (step, why, wait_on = null) => ({ step, why, wait_on });
+    if (q.assigned === false) return st('pool', 'team request, nobody named', 'team');
+    if (q.reviewed_current) {
+      const mine = q.my_review || {};
+      const said = String(mine.state || '').toLowerCase();
+      const verdict = mine.kind !== 'comment';
+      const why = verdict && said === 'approved' ? 'You approved'
+        : verdict && said === 'changes_requested' ? 'You asked for changes' : 'You commented';
+      const age = stepAgeDays(q, now);
+      if (age >= NUDGE_DAYS) return st('nudge', `${why}; quiet for ${Math.floor(age)} days`);
+      return st('answered', why, q.author || null);
+    }
+    const seen = !!q.my_review || /earlier head/i.test(q.requested_via || '');
+    return seen ? st('rereview', 'you reviewed an earlier head') : st('review', 'review requested');
+  }
+  function mergeVerified(p) {
+    return normMergeable(p.mergeable) === 'MERGEABLE' && headCi(p) === 'passed';
+  }
+
+  /* Even a stored Merge must have supporting evidence in the same row. */
+  function nextForMine(p, now) {
+    const n = p.next;
+    // Recompute unknown legacy steps and any decision that depends on workflow proof.
+    if (!p.ci_workflow && !p.workflow && ['draft', 'checks', 'waiting', 'feedback', 'ci', 'conflicts',
+        'rerequest', 'address', 'request', 'nudge'].includes(n?.step)) return n;
+    return stepForMine(p, now);
+  }
+  /* STEPS:END */
+  const BUCKET_OF = { merge: 'merge', merge_unreviewed: 'merge', review: 'review', rereview: 'review' };
   const shortRepo = r => String(r || '').split('/').pop();
   const at = p => Date.parse(p.updated_at || p.pushed_at || p.created_at || '') || 0;
+  const cap = s => { const t = String(s || ''); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
 
-  function model(mine, queue) {
+  function model(mine, queue, now = Date.now()) {
     const items = [];
     let waiting = 0;
-    for (const p of mine) {
-      const act = mineAction(p);
-      if (act || p.on_me) {
-        items.push({
-          bucket: act === 'merge' ? 'merge' : 'blocked', title: p.title, at: at(p),
-          meta: `${act ? REASON[act](p) : (p.reason || 'On you')} · ${shortRepo(p.repo)} #${p.number}`,
-        });
-      } else if (!p.draft && p.state !== 'draft' && (p.waiting_on || []).length) {
-        waiting++;
+    const add = (p, isReview) => {
+      const n = isReview ? (p.next?.step ? p.next : stepForReview(p, now)) : nextForMine(p, now);
+      if (WAIT_STEPS.has(n.step)) {
+        if (n.step === 'waiting' || n.step === 'answered') waiting++;
+        return;
       }
-    }
-    for (const q of queue) {
-      if (q.assigned === false || q.reviewed_current) continue;
-      const again = !!q.my_review || /earlier head/i.test(q.requested_via || '');
+      const where = `${isReview ? (p.repo_name || shortRepo(p.repo)) : shortRepo(p.repo)} #${p.number}`;
       items.push({
-        bucket: 'review', title: q.title, at: at(q),
-        meta: [again ? 'Re-review' : 'Review', `${q.repo_name || shortRepo(q.repo)} #${q.number}`, q.author].filter(Boolean).join(' · '),
+        bucket: BUCKET_OF[n.step] || 'blocked', number: p.number, title: p.title, at: at(p),
+        meta: [cap(n.why), where, isReview ? p.author : ''].filter(Boolean).join(' · '),
       });
-    }
+    };
+    mine.forEach(p => add(p, false));
+    queue.forEach(q => add(q, true));
     items.sort((a, b) => RANK[a.bucket] - RANK[b.bucket] || b.at - a.at);
     const counts = { blocked: 0, review: 0, merge: 0 };
     items.forEach(it => counts[it.bucket]++);
@@ -210,7 +369,10 @@
   async function read(path) {
     try {
       const text = await lucidos.data.read(path);
-      return { text, json: JSON.parse(text) };
+      const json = JSON.parse(text);
+      const expected = path === MINE ? 'review-cockpit/my-prs/v1' : 'review-cockpit/review-queue/v1';
+      if (json?.schema !== expected || !Array.isArray(json.prs)) return { text, json: null, err: true };
+      return { text, json };
     } catch (e) {
       const missing = !!(e && e.httpCode === 404);
       return { text: '', json: null, missing, err: !missing };
@@ -228,7 +390,7 @@
     try {
       const [app, mine, queue] = await Promise.all([hasPulls(), read(MINE), read(QUEUE)]);
       // The date is in the key so "as of 14:00" gains its day after midnight.
-      const key = app + '\u0000' + mine.text + '\u0000' + queue.text + '\u0000' + new Date().toDateString();
+      const key = app + '\u0000' + String(!!mine.err) + mine.text + '\u0000' + String(!!queue.err) + queue.text + '\u0000' + new Date().toDateString();
       if (read$ !== reads || key === shown) return;
       shown = key;
       draw(app, mine, queue);
@@ -240,8 +402,12 @@
   function draw(app, mine, queue) {
     /* Without the Pulls app, files it left behind are stale and a tap has nowhere to go: show none of them. */
     const absent = !app, unswept = !absent && mine.missing && queue.missing;
-    const failed = absent ? [] : [mine.err && 'your PRs', queue.err && 'the review queue'].filter(Boolean);
+    const failed = absent ? [] : [
+      (mine.err || mine.json?.identities_failed?.length) && 'your PRs',
+      (queue.err || queue.json?.rails_failed?.length) && 'the review queue',
+    ].filter(Boolean);
     const none = absent || (!mine.json && !queue.json);
+    const partial = !none && (!mine.json || !queue.json || failed.length > 0);
     const prs = f => (!absent && f.json && f.json.prs) || [];
     const { items, counts, waiting } = model(prs(mine), prs(queue));
     const total = items.length;
@@ -251,16 +417,16 @@
     $('tap').title = absent ? 'The Pulls app is not installed' : 'Open Pulls';
     $('tap').setAttribute('aria-disabled', String(absent));
 
-    const n = $('n'), next = none ? '–' : String(total);
+    const n = $('n'), next = none || (partial && !total) ? '–' : String(total);
     if (!first && n.textContent !== next) {
       n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
     }
     n.textContent = next;
     n.classList.toggle('zero', none || total === 0);
-    $('urgent').textContent = top ? top.urgent(counts[top.key]) : (none ? '' : 'All clear');
+    $('urgent').textContent = top ? top.urgent(counts[top.key]) : (none || partial ? '' : 'All clear');
     $('urgent').classList.toggle('calm', !top);
     $('err').textContent = absent ? 'Pulls app not installed' : unswept ? 'Pulls has no data yet'
-      : failed.length ? `Couldn't read ${failed.join(' or ')}` : '';
+      : failed.length ? `Couldn't read ${failed.join(' or ')}` : partial ? 'Partial count' : '';
     $('err').classList.toggle('calm', absent || unswept);
 
     $('meta').innerHTML = absent ? '' : [
@@ -284,7 +450,12 @@
       <li class="row${first ? ' entering' : ''}" style="--i:${i}">
         <span class="pr-title">${esc(it.title)}</span>
         <span class="pr-meta">${esc(it.meta)}</span>
+        ${i === 0 ? `<span class="pr-short">#${esc(it.number)} · ${BUCKETS[RANK[it.bucket]].bar}</span>` : ''}
       </li>`).join('');
+    rowSizes.disconnect();
+    rowSizes.observe(list);
+    for (const row of list.children) rowSizes.observe(row);
+    fitRows();
     first = false;
   }
 

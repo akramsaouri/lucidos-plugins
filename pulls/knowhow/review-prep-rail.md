@@ -5,8 +5,8 @@ description: "How Pulls turns PRs you're asked to review into findings waiting i
 
 # Review Prep Rail
 
-Turns "PRs I'm on the hook for" into **findings already waiting** by the time I open
-them, in the [Pulls](app:review-cockpit) app. Read-only: it never comments, never pushes,
+The [Pulls](app:review-cockpit) drawer starts review prep on demand. Automatic groups
+also queue reviews from the PR watch. Read-only: it never comments, never pushes,
 never edits the reviewed code.
 
 Which repos, which logins and which registered repositories are involved all come from
@@ -48,7 +48,8 @@ build-breaker, or something that would embarrass the team in production).
 ## The detector and its gate
 
 `detect.py` builds one rail per config group (`pulls_config.rails()`), each pinned to the
-group's login. Discovery is `search` (`review-requested:@me` / `mentions:@me`, scoped to
+group's login. It queues only automatic groups. `queue.py` still discovers requests for every
+group, including manual and disabled prep. Discovery is `search` (`review-requested:@me` / `mentions:@me`, scoped to
 the group's repos, or the whole owner for `any_repo`) or `list` (each repo's open PRs:
 authoritative, no search-index lag). **Discovery only finds candidates; the gate decides.**
 
@@ -184,11 +185,11 @@ produced no valid block. A partial pass still saves what it has.
 ## Own PRs: the pass without a review
 
 `own_prep.py` runs at the end of `mine.py`. For each of my non-draft PRs in a listed repo
-of a group whose `prep` is not false (a `prep: false` group is lane-only, own PRs included)
+of a group with automatic prep
 whose head is at least 10 minutes old, it emits one `OwnPrPrepRequested` per head unless a
 lanes file for that key exists or a request is younger than 3 hours. The payload matches
-`ReviewPrepRequested` plus `own_pr: true` and `login`; `head_sha` is null (my-prs.json
-carries sha7 only), so the save check is `pr.head_sha[:7] == payload.sha`.
+`ReviewPrepRequested` plus `own_pr: true` and `login`; compare `pr.head_sha` with `payload.head_sha`. Only legacy snapshots
+without the full head need the prefix check `pr.head_sha[:7] == payload.sha`.
 
 **Own PR prep** runs Step 0 exactly as above, writes the files, emits
 `PrPrepSkillsProduced` with `own_pr: true`, and never notifies. No review, no findings, no

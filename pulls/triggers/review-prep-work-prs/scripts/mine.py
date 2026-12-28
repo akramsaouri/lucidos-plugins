@@ -19,9 +19,8 @@ groups use. `author:@me` resolves per identity, and the query is scoped to the
 owners that identity's groups watch. A work login often cannot see a personal
 org and the other way round, which is why one token can never answer for all.
 
-ONE GRAPHQL CALL PER IDENTITY. The REST path would be 1 list + 3 per PR
-(reviews, threads, checks) — ~45 calls for 15 PRs. GraphQL gets the same data
-in 2 calls total, which is what makes this cheap enough to run hourly.
+One GraphQL search per identity, retried once for unknown mergeability.
+Only repos with a required workflow also read the Actions API.
 
 STATE IS DERIVED HERE, NOT IN THE UI. The cockpit renders what this computes.
 Putting the "is it blocked" logic in JS would mean re-deriving it from raw
@@ -40,10 +39,13 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import workflow  # noqa: E402
+import steps  # noqa: E402
 import detect  # noqa: E402  - puts scripts/pulls on sys.path
 import pulls_config  # noqa: E402  - identities and tokens; see gh_graphql below
 
@@ -68,7 +70,9 @@ def load_identities():
     out = []
     for ident in pulls_config.identities(cfg):
         gs = [pulls_config.group(g, cfg) for g in ident["groups"]]
-        out.append({**ident, "shipped_owners": [g["owner"] for g in gs if g["shipped_lane"]]})
+        out.append({**ident, "has_reviewers": bool(cfg["team"]["reviewers"]),
+                    "repos": {r["full"].lower(): r for g in gs for r in g["repos"]},
+                    "shipped_owners": [g["owner"] for g in gs if g["shipped_lane"]]})
     return out
 
 
@@ -91,8 +95,14 @@ query($q: String!) {
       mergeable
       reviewDecision
       commits(last: 1) { nodes { commit {
-        committedDate
-        statusCheckRollup { state }
+        oid committedDate
+        statusCheckRollup {
+          state
+          contexts(first: 100) {
+            pageInfo { hasNextPage }
+            nodes { ... on CheckRun { name status conclusion } }
+          }
+        }
       } } }
       reviewThreads(first: 100) { nodes {
         id isResolved isOutdated path line originalLine
@@ -401,16 +411,15 @@ def approvals(pr, me):
 def review_decision(pr, me):
     """GitHub's reviewDecision, filled in when the repo leaves it null.
 
-    `reviewDecision` is only set on repos whose branch protection REQUIRES
-    reviews. On a repo without that rule it stays null forever, so an approved, green, mergeable PR
-    classified as `waiting — no reviewer assigned` and the cockpit told me to go
-    find a reviewer for a PR that already had one sign-off. When GitHub gives no
-    decision, someone's CURRENT position being APPROVED (latestReviews, minus
-    me) is the decision.
+    Repos without required reviews may have no aggregate decision. A current
+    request for changes takes precedence over another reviewer's approval.
     """
     d = pr.get("reviewDecision")
     if d:
         return d
+    if any(r.get("state") == "CHANGES_REQUESTED" and (r.get("author") or {}).get("login") != me
+           for r in pr["latestReviews"]["nodes"]):
+        return "CHANGES_REQUESTED"
     return "APPROVED" if approvals(pr, me) else None
 
 
@@ -836,18 +845,20 @@ def classify(pr, me):
             f"pushed since {who} reviewed — nobody is looking at this code"
         )
 
-    if pr["reviewDecision"] == "CHANGES_REQUESTED" and not answered_changes(pr, me):
+    if review_decision(pr, me) == "CHANGES_REQUESTED" and not answered_changes(pr, me):
         return "changes", "changes requested"
 
-    ci = ((pr["commits"]["nodes"] or [{}])[0].get("commit", {})
-          .get("statusCheckRollup") or {}).get("state")
+    ci = steps.head_ci(pr)
     if ci in ("FAILURE", "ERROR"):
         return "ci", "CI is red"
 
     if review_decision(pr, me) == "APPROVED":
         if ci == "PENDING":
             return "approved", "approved — CI still running"
-        return "mergeable", "approved and green — ready to merge"
+        if pr["mergeable"] == "MERGEABLE" and ci == "SUCCESS":
+            return "mergeable", "approved and green — ready to merge"
+        return "approved", "approved — " + steps.verify_why(
+            steps.norm_mergeable(pr["mergeable"]), steps.ci_class(ci))
 
     # Nothing is blocked on me; I'm waiting on other people.
     reviewers = requested_reviewers(pr)
@@ -856,18 +867,51 @@ def classify(pr, me):
     return "waiting", "no reviewer assigned"
 
 
-# Which states mean *I* have to do something, versus waiting on someone else.
-# The cockpit sorts on this, so it lives here with the classifier that produces it.
-ON_ME = {"conflict", "comments", "rerequest", "changes", "ci", "mergeable"}
+# `on_me` used to be `state in ON_ME`, a second opinion beside the app's own
+# classifier, and the two disagreed (an approved PR with UNKNOWN mergeability was
+# "on me" with nothing to press). It is now derived from `next` (steps.py), the
+# same table the app and the widget draw, so the count cannot drift again.
+
+# GitHub computes `mergeable` lazily: the first read after a push often says
+# UNKNOWN, and asking is what makes it compute. One bounded re-read after a short
+# pause turns most UNKNOWNs into a real answer. Never a loop: what is still
+# UNKNOWN after it waits on GitHub on the board, it is never guessed to be clean.
+UNKNOWN_REREAD_DELAY_S = 3
 
 
 def collect(ident):
-    nodes = gh_graphql(ident, f"is:open is:pr author:@me archived:false {owner_scope(ident['owners'])}")
+    q = f"is:open is:pr author:@me archived:false {owner_scope(ident['owners'])}"
+    nodes = gh_graphql(ident, q)
     if nodes is None:
         return None
+    if any(n.get("mergeable") == "UNKNOWN" and not n.get("isDraft") for n in nodes):
+        time.sleep(UNKNOWN_REREAD_DELAY_S)
+        again = gh_graphql(ident, q)
+        # A failed re-read is not evidence: keep the first answer.
+        if again is not None:
+            nodes = again
     me = ident["login"]
+
+    def get(path):
+        raw = detect.gh({**ident, "me": me}, "api", path)
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError:
+            return None
+
+    metadata = {}
     out = []
     for pr in nodes:
+        full = pr["repository"]["nameWithOwner"]
+        repo = ident["repos"].get(full.lower(), {})
+        pr["ci_checks"] = repo.get("ci_checks", [])
+        filename = repo.get("ci_workflow")
+        if filename:
+            if full not in metadata:
+                metadata[full] = workflow.metadata(get, full, filename)
+            pr["workflow"] = workflow.evidence(get, full, filename, metadata[full],
+                                               pr["number"], pr["headRefOid"], steps.passing_checks(pr),
+                                               require_all=bool(pr["ci_checks"]))
         state, reason = classify(pr, me)
         commit = (pr["commits"]["nodes"] or [{}])[0].get("commit", {})
         threads = open_threads(pr, me)
@@ -878,13 +922,14 @@ def collect(ident):
         if approved and fb_open and state in ("mergeable", "approved"):
             reason = (f"approved with {fb_open} unanswered comment"
                       f"{'s' if fb_open > 1 else ''} — read before merging")
-        out.append({
+        row = {
             "identity": ident["name"],
             "repo": pr["repository"]["nameWithOwner"],
             "number": pr["number"],
             "title": pr["title"],
             "url": pr["url"],
             "sha7": (pr["headRefOid"] or "")[:7],
+            "head_sha": pr["headRefOid"] or "",
             # Branch names, so a consumer can act on the PR without a second
             # GitHub round trip. The conflict resolver checks out `head_ref` and
             # rebases it onto `base_ref`; `cross_repo` tells it the head lives in
@@ -897,11 +942,11 @@ def collect(ident):
             "reason": reason,
             # Who is actually on the hook. [] = nobody asked.
             "waiting_on": requested_reviewers(pr),
-            "on_me": state in ON_ME,
             "draft": pr["isDraft"],
             "mergeable": pr["mergeable"],
             "review_decision": review_decision(pr, me),
-            "ci": (commit.get("statusCheckRollup") or {}).get("state"),
+            "ci": steps.head_ci(pr),
+            "has_reviewers": ident["has_reviewers"],
             "unresolved_threads": len(threads),
             # The threads THEMSELVES, not just how many. Carried on every row
             # regardless of which state won classify(): a conflicted PR can also
@@ -916,18 +961,30 @@ def collect(ident):
             "feedback_unhandled": fb_open,
             "feedback_total": fb_total,
             "feedback": fb,
-            "approvals": [
-                r["author"]["login"] for r in pr["latestReviews"]["nodes"]
-                if r["state"] == "APPROVED"
-            ],
+            "approvals": list(approvals(pr, me)),
             # Who reviewed an older commit and was never re-asked. Carried even
             # when another state won the classify() race, so the cockpit can
             # show "also needs a re-request" on a conflicted PR.
             "stale_reviewers": stale_reviewers(pr, me),
+            # A change request on the current code that no later push answered
+            # with a re-request. The step table's input for "Address changes".
+            "changes_open": (review_decision(pr, me) == "CHANGES_REQUESTED"
+                             and not answered_changes(pr, me)),
             "updated_at": pr["updatedAt"],
             "created_at": pr["createdAt"],
             "pushed_at": commit.get("committedDate"),
-        })
+        }
+        # The home page's one next step (steps.py). `on_me` follows from it.
+        if filename:
+            row.update(ci_workflow=filename, workflow=pr["workflow"])
+        if row["ci"] == "SUCCESS":
+            row["ci_head"] = commit["oid"]
+            row["ci_checks"] = pr["workflow"]["checks"] if filename else steps.passing_checks(pr)
+        row["next"] = steps.mine_step(row)
+        if row["next"]["step"] in ("verify", "ci_off"):
+            row["reason"] = row["next"]["why"]
+        row["on_me"] = row["next"]["step"] not in steps.WAIT_STEPS
+        out.append(row)
     return out
 
 
@@ -978,12 +1035,9 @@ def cache_avatars(logins):
             if not ext:
                 print(f"avatar {login}: not an image, skipped", file=sys.stderr)
                 continue
-            tmp = f"/tmp/avatar-{key}.{ext}"
-            with open(tmp, "wb") as f:
-                f.write(data)
             w = subprocess.run(
-                ["lucidos", "data", "write", f"{AVATAR_DIR}/{key}.{ext}", "--from", tmp],
-                capture_output=True, text=True, timeout=60,
+                ["lucidos", "data", "write", f"{AVATAR_DIR}/{key}.{ext}", "--from", "-"],
+                input=data, capture_output=True, timeout=60,
             )
             if w.returncode != 0:
                 print(f"avatar {login}: write failed", file=sys.stderr)
@@ -994,17 +1048,15 @@ def cache_avatars(logins):
 
     if not index:
         return 0
-    tmp = "/tmp/avatars-index.json"
-    with open(tmp, "w") as f:
-        json.dump({
-            "schema": "review-cockpit/avatars/v1",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "note": ("login (lowercased) -> workspace path. Extension is sniffed "
-                     "from magic bytes: the .png URL serves JPEG."),
-            "avatars": index,
-        }, f, indent=2)
-    subprocess.run(["lucidos", "data", "write", AVATAR_INDEX, "--from", tmp],
-                   capture_output=True, text=True, timeout=60)
+    doc = {
+        "schema": "review-cockpit/avatars/v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "note": ("login (lowercased) -> workspace path. Extension is sniffed "
+                 "from magic bytes: the .png URL serves JPEG."),
+        "avatars": index,
+    }
+    subprocess.run(["lucidos", "data", "write", AVATAR_INDEX, "--from", "-"],
+                   input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
     return len(index)
 
 
@@ -1055,17 +1107,17 @@ def main():
             "rerequest": sum(1 for p in prs if p["stale_reviewers"]),
             "comments": sum(1 for p in prs if p["unresolved_threads"]),
             "mergeable": sum(1 for p in prs if p["state"] == "mergeable"),
+            # Approved, but GitHub has not confirmed mergeability or CI passed.
+            "verify": sum(1 for p in prs if p["next"]["step"] == "verify"),
             "approved_with_unhandled": sum(1 for p in prs
                                            if p["approved_with_comments"] and p["feedback_unhandled"]),
         },
         "prs": prs,
     }
 
-    tmp = "/tmp/my-prs.json"
-    with open(tmp, "w") as f:
-        json.dump(doc, f, indent=2)
-    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", tmp],
-                       capture_output=True, text=True, timeout=60)
+    # Stream this sweep directly. Concurrent workspaces must never share a snapshot file.
+    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", "-"],
+                       input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"write failed: {r.stderr[:300]}", file=sys.stderr)
         return 1
@@ -1088,11 +1140,8 @@ def main():
         },
         "shipped": ships,
     }
-    tmp_s = "/tmp/shipped.json"
-    with open(tmp_s, "w") as f:
-        json.dump(ship_doc, f, indent=2)
-    rs = subprocess.run(["lucidos", "data", "write", SHIPPED_OUT, "--from", tmp_s],
-                        capture_output=True, text=True, timeout=60)
+    rs = subprocess.run(["lucidos", "data", "write", SHIPPED_OUT, "--from", "-"],
+                        input=json.dumps(ship_doc, indent=2), capture_output=True, text=True, timeout=60)
     if rs.returncode != 0:
         print(f"shipped write failed: {rs.stderr[:300]}", file=sys.stderr)
 

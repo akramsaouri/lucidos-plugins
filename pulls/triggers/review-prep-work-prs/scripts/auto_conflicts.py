@@ -32,10 +32,11 @@ import pulls_config  # noqa: E402
 
 
 def auto_repos():
-    """`owner/repo` for every repo the config opts in to automatic conflict resolution."""
+    """Only the listed login selected by the repo-based conflict resolver can opt in."""
     try:
-        return {r["full"] for g in pulls_config.groups() for r in g["repos"]
-                if r["auto_resolve_conflicts"]}
+        cfg = pulls_config.load()
+        return {(g["login"].lower(), r["full"].lower()) for g in cfg["groups"] for r in g["repos"]
+                if r["auto_resolve_conflicts"] and pulls_config.group_for_repo(r["full"], cfg) is g}
     except pulls_config.ConfigError as e:
         print(f"auto_conflicts: {e}", file=sys.stderr)
         return set()
@@ -70,7 +71,8 @@ def main():
         return 0
 
     cands = [p for p in prs
-             if p.get("repo") in AUTO_REPOS and p.get("mergeable") == "CONFLICTING"
+             if ((p.get("identity") or "").lower(), (p.get("repo") or "").lower()) in AUTO_REPOS
+             and p.get("mergeable") == "CONFLICTING"
              and not p.get("draft") and not p.get("cross_repo")]
     if not cands:
         return 0

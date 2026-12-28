@@ -55,6 +55,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import detect  # noqa: E402  - shared gate; see "ONE GATE, TWO CALLERS" above
 import pulls_config  # noqa: E402  - put on sys.path by detect
+import steps  # noqa: E402  - the home page's one next-step table (shared with mine.py)
 
 RAILS = detect.load_rails()
 
@@ -158,6 +159,9 @@ def collect(rail):
             "created_at": pr["created"],
             "updated_at": pr["updated"],
         })
+        # The home page's one next step (steps.py). Prep state is overlaid by the
+        # app, which holds the findings and knows which head they are for.
+        rows[-1]["next"] = steps.review_step(rows[-1])
     return rows, True
 
 
@@ -168,12 +172,8 @@ PRUNE_DIRS = [
     ("artifacts/pr-understanding/before-components", ".html"),
 ]
 
-# store-763-4cd3feb.json, builtin-store-1601-3c49e70.json, and the map files,
-# which key by REPO FOLDER instead: storefront-app-632-08f25d7.html. Both forms are
-# matched against the known keys below rather than a generic pattern, because a
-# greedy `[a-z]+` silently fails on a hyphenated folder name (it matched
-# `storefront` in `storefront-app-632` and then found no digits, so every map file was
-# skipped in the first version of this).
+# Match known slugs and registered repo folders before the PR number and head.
+# A generic prefix pattern would drop hyphenated folder names.
 ART_RE = re.compile(
     r"^(?:builtin-|workflow-)?(?P<key>.+?)-(?P<num>\d+)-(?P<sha>[0-9a-f]{6,})\."
 )
@@ -279,30 +279,24 @@ def main():
         "rails_failed": failed,
         "counts": {
             "total": len(rows),
-            # on_me counts ASSIGNED work only. A team-only PR is in `pool`: real,
-            # visible, and nobody's — counting it here is how the lane started
-            # asserting requests that never happened.
-            "on_me": sum(1 for r in rows
-                         if r["assigned"] and not r["reviewed_current"]),
-            "pool": sum(1 for r in rows
-                        if not r["assigned"] and not r["reviewed_current"]),
+            # Include quiet PRs that now need a nudge, just like the board and widget.
+            "on_me": sum(1 for r in rows if r["next"]["step"] not in steps.WAIT_STEPS),
+            "pool": sum(1 for r in rows if r["next"]["step"] == "pool"),
             "reviewed": sum(1 for r in rows if r["reviewed_current"]),
         },
         "prs": rows,
     }
 
-    tmp = "/tmp/review-queue.json"
-    with open(tmp, "w") as f:
-        json.dump(doc, f, indent=2)
-    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", tmp],
-                       capture_output=True, text=True, timeout=60)
+    # Stream this sweep directly. Concurrent workspaces must never share a snapshot file.
+    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", "-"],
+                       input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"write failed: {r.stderr[:300]}", file=sys.stderr)
         return 1
 
     subprocess.run(
         ["lucidos", "events", "emit", "ReviewQueueSnapshotted", "--payload", json.dumps({
-            "summary": f"{doc['counts']['on_me']} PRs awaiting my review"
+            "summary": f"{doc['counts']['on_me']} review PRs need me"
                        + (f", {doc['counts']['pool']} unassigned in the pool"
                           if doc["counts"]["pool"] else "")
                        + (f" ({', '.join(failed)} unreachable)" if failed else ""),

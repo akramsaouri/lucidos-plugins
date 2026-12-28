@@ -7,7 +7,9 @@ Part of `review-prep-rail`.
 
 ## The Prep button
 
-`not prepped yet` on a review card is a schedule fact (poll, debounce, 40-minute review).
+Open a review row by its title. Prep and Re-prep work for both automatic and manual groups.
+Only findings for the same owner, repo, PR and full commit can open directly from Review.
+The drawer labels stale findings separately.
 The Prep button emits `ReviewPrepManualRequested`; `prep-a-pr-for-review-on-demand` re-reads
 the live head, skips the debounce and the request gate (a click is the most direct request
 there is), and emits the real `ReviewPrepRequested` with `manual: true`. It refuses an
@@ -26,7 +28,7 @@ Both overwrite one snapshot and emit one event per sweep (`MyPrStatusSnapshotted
 nothing and exit non-zero.
 
 - **`mine.py`** reads my open PRs per identity, scoped to the owners that identity watches,
-  in one GraphQL call each, and derives a state per PR: `conflict`, `comments`, `rerequest`,
+  with one GraphQL search each and one bounded retry for unknown mergeability, and derives a state per PR: `conflict`, `comments`, `rerequest`,
   `changes`, `ci`, `mergeable`, `approved`, `waiting`, `draft`. It reads all three comment
   surfaces (inline threads, Conversation comments, review bodies), clears an ask by its own
   author's later approval, flags reviewers whose last review sits on an old head (GitHub
@@ -35,10 +37,29 @@ nothing and exit non-zero.
   merges of the last 7 days. It caches reviewers' avatars under `avatars/`.
 - **`queue.py`** is the review lane as a live reading, joined to findings: it reuses
   `detect.requested_by_me()` and `detect.my_say()` (one gate, two callers), so the lane and
-  the rail never disagree. A PR I've had my say on drops to "Answered, waiting on them" and
+  the rail never disagree. A PR I've had my say on moves to Not on you and
   comes back when the author pushes. It prunes findings and skill files for PRs that
   merged or closed.
 
-`mergeable` is computed lazily by GitHub, so two back-to-back sweeps can legitimately
-disagree (`UNKNOWN` then `MERGEABLE`).
+## One next step per PR
 
+`steps.py` writes `next` with `step`, `why` and `wait_on`. The app and widget count the same
+To do rows. Drafts, running checks, outstanding replies, unassigned requests and confirmed
+disabled CI sit under Not on you. Missing evidence waits under Waiting on GitHub. Approval
+bodies, inline feedback and conversation comments remain readable in Activity even after an
+approval clears a blocking thread. Unanswered feedback takes precedence over merging.
+
+Merge requires confirmed mergeability and a successful rollup with positive check evidence
+on the exact full head. Missing, partial, review-only, neutral or skipped results cannot prove
+a pass. See `pulls-config` for standard names and `ci_checks`. Refresh old snapshots to collect
+this evidence. Unreviewed merges have a separate label and require an empty reviewer list,
+no requests and no verdict.
+
+With `ci_workflow`, the status sweep also reads the configured workflow through the same
+GitHub identity. The latest pull-request run must match the workflow, PR and head. Its
+current attempt must have successful matching jobs. Missing access, unknown state, a
+truncated response or a different head cannot establish success. If GitHub explicitly
+reports the required workflow disabled, an otherwise mergeable approved PR shows
+**Approved · GitHub CI off** under Not on you. There is no merge action or widget to-do.
+Drafts, conflicts, failed checks, comments, stale reviews, change requests, unanswered
+feedback and pending checks keep their higher priority.
