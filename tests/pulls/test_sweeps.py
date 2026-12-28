@@ -164,3 +164,34 @@ class Sweeps(unittest.TestCase):
         self.assertEqual(sweep(total=2), "verify")
         self.assertEqual(sweep(latest=dict(run, status="in_progress")), "checks")
         self.assertEqual(sweep(pr=sample(dict(CHECK, name="review"))), "verify")
+
+    def test_null_aggregate_does_not_hide_requested_changes(self):
+        ident, = self.mine.load_identities()
+        pr = dict(sample(CHECK), reviewDecision=None)
+        pr["latestReviews"]["nodes"].append(dict(state="CHANGES_REQUESTED", author=dict(login="other"),
+                                                 commit=dict(oid=HEAD)))
+        with patch.object(self.mine, "gh_graphql", return_value=[pr]):
+            row, = self.mine.collect(ident)
+            self.assertEqual(row["next"]["step"], "address")
+            self.assertNotEqual(row["state"], "mergeable")
+
+    def test_queue_streams_snapshot_and_counts_overdue_followups(self):
+        spec = importlib.util.spec_from_file_location("pulls_queue", SCRIPTS / "queue.py")
+        queue = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(queue)
+        rows = []
+        for i, updates in enumerate([{}, dict(assigned=False), dict(reviewed_current=True),
+                                     dict(reviewed_current=True, updated_at="2000-01-01T00:00:00Z")]):
+            row = dict(number=i, assigned=True, reviewed_current=False, repo_slug="client", folder="client")
+            row.update(updates)
+            row["next"] = steps.review_step(row)
+            rows.append(row)
+        with patch.object(queue, "collect", return_value=(rows, True)), patch.object(queue, "prune", return_value=0), \
+                patch.object(queue.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(queue.main(), 0)
+            write, emit = run.call_args_list
+            self.assertEqual(write.args[0][-2:], ["--from", "-"])
+            doc = json.loads(write.kwargs["input"])
+            self.assertEqual(doc["counts"], dict(total=4, on_me=2, pool=1, reviewed=2))
+            self.assertEqual(json.loads(emit.args[0][-1])["on_me"], 2)

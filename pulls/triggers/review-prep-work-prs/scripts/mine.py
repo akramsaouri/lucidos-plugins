@@ -19,9 +19,8 @@ groups use. `author:@me` resolves per identity, and the query is scoped to the
 owners that identity's groups watch. A work login often cannot see a personal
 org and the other way round, which is why one token can never answer for all.
 
-ONE GRAPHQL CALL PER IDENTITY. The REST path would be 1 list + 3 per PR
-(reviews, threads, checks) — ~45 calls for 15 PRs. GraphQL gets the same data
-in 2 calls total, which is what makes this cheap enough to run hourly.
+One GraphQL search per identity, retried once for unknown mergeability.
+Only repos with a required workflow also read the Actions API.
 
 STATE IS DERIVED HERE, NOT IN THE UI. The cockpit renders what this computes.
 Putting the "is it blocked" logic in JS would mean re-deriving it from raw
@@ -412,16 +411,15 @@ def approvals(pr, me):
 def review_decision(pr, me):
     """GitHub's reviewDecision, filled in when the repo leaves it null.
 
-    `reviewDecision` is only set on repos whose branch protection REQUIRES
-    reviews. On a repo without that rule it stays null forever, so an approved, green, mergeable PR
-    classified as `waiting — no reviewer assigned` and the cockpit told me to go
-    find a reviewer for a PR that already had one sign-off. When GitHub gives no
-    decision, someone's CURRENT position being APPROVED (latestReviews, minus
-    me) is the decision.
+    Repos without required reviews may have no aggregate decision. A current
+    request for changes takes precedence over another reviewer's approval.
     """
     d = pr.get("reviewDecision")
     if d:
         return d
+    if any(r.get("state") == "CHANGES_REQUESTED" and (r.get("author") or {}).get("login") != me
+           for r in pr["latestReviews"]["nodes"]):
+        return "CHANGES_REQUESTED"
     return "APPROVED" if approvals(pr, me) else None
 
 
@@ -847,7 +845,7 @@ def classify(pr, me):
             f"pushed since {who} reviewed — nobody is looking at this code"
         )
 
-    if pr["reviewDecision"] == "CHANGES_REQUESTED" and not answered_changes(pr, me):
+    if review_decision(pr, me) == "CHANGES_REQUESTED" and not answered_changes(pr, me):
         return "changes", "changes requested"
 
     ci = steps.head_ci(pr)
@@ -962,17 +960,14 @@ def collect(ident):
             "feedback_unhandled": fb_open,
             "feedback_total": fb_total,
             "feedback": fb,
-            "approvals": [
-                r["author"]["login"] for r in pr["latestReviews"]["nodes"]
-                if r["state"] == "APPROVED"
-            ],
+            "approvals": list(approvals(pr, me)),
             # Who reviewed an older commit and was never re-asked. Carried even
             # when another state won the classify() race, so the cockpit can
             # show "also needs a re-request" on a conflicted PR.
             "stale_reviewers": stale_reviewers(pr, me),
             # A change request on the current code that no later push answered
             # with a re-request. The step table's input for "Address changes".
-            "changes_open": (pr["reviewDecision"] == "CHANGES_REQUESTED"
+            "changes_open": (review_decision(pr, me) == "CHANGES_REQUESTED"
                              and not answered_changes(pr, me)),
             "updated_at": pr["updatedAt"],
             "created_at": pr["createdAt"],
@@ -1039,12 +1034,9 @@ def cache_avatars(logins):
             if not ext:
                 print(f"avatar {login}: not an image, skipped", file=sys.stderr)
                 continue
-            tmp = f"/tmp/avatar-{key}.{ext}"
-            with open(tmp, "wb") as f:
-                f.write(data)
             w = subprocess.run(
-                ["lucidos", "data", "write", f"{AVATAR_DIR}/{key}.{ext}", "--from", tmp],
-                capture_output=True, text=True, timeout=60,
+                ["lucidos", "data", "write", f"{AVATAR_DIR}/{key}.{ext}", "--from", "-"],
+                input=data, capture_output=True, timeout=60,
             )
             if w.returncode != 0:
                 print(f"avatar {login}: write failed", file=sys.stderr)
@@ -1055,17 +1047,15 @@ def cache_avatars(logins):
 
     if not index:
         return 0
-    tmp = "/tmp/avatars-index.json"
-    with open(tmp, "w") as f:
-        json.dump({
-            "schema": "review-cockpit/avatars/v1",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "note": ("login (lowercased) -> workspace path. Extension is sniffed "
-                     "from magic bytes: the .png URL serves JPEG."),
-            "avatars": index,
-        }, f, indent=2)
-    subprocess.run(["lucidos", "data", "write", AVATAR_INDEX, "--from", tmp],
-                   capture_output=True, text=True, timeout=60)
+    doc = {
+        "schema": "review-cockpit/avatars/v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "note": ("login (lowercased) -> workspace path. Extension is sniffed "
+                 "from magic bytes: the .png URL serves JPEG."),
+        "avatars": index,
+    }
+    subprocess.run(["lucidos", "data", "write", AVATAR_INDEX, "--from", "-"],
+                   input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
     return len(index)
 
 
@@ -1124,11 +1114,9 @@ def main():
         "prs": prs,
     }
 
-    tmp = "/tmp/my-prs.json"
-    with open(tmp, "w") as f:
-        json.dump(doc, f, indent=2)
-    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", tmp],
-                       capture_output=True, text=True, timeout=60)
+    # Stream this sweep directly. Concurrent workspaces must never share a snapshot file.
+    r = subprocess.run(["lucidos", "data", "write", OUT, "--from", "-"],
+                       input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"write failed: {r.stderr[:300]}", file=sys.stderr)
         return 1
@@ -1151,11 +1139,8 @@ def main():
         },
         "shipped": ships,
     }
-    tmp_s = "/tmp/shipped.json"
-    with open(tmp_s, "w") as f:
-        json.dump(ship_doc, f, indent=2)
-    rs = subprocess.run(["lucidos", "data", "write", SHIPPED_OUT, "--from", tmp_s],
-                        capture_output=True, text=True, timeout=60)
+    rs = subprocess.run(["lucidos", "data", "write", SHIPPED_OUT, "--from", "-"],
+                        input=json.dumps(ship_doc, indent=2), capture_output=True, text=True, timeout=60)
     if rs.returncode != 0:
         print(f"shipped write failed: {rs.stderr[:300]}", file=sys.stderr)
 
