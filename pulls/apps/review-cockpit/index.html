@@ -2222,6 +2222,14 @@ async function loadPrepping() {
 
 /* The on-demand trigger selects the first prep-enabled rail listing this
  * full name. Another rail's owner-wide results cannot borrow that opt-in. */
+function reviewRowKey(q) {
+  return `rev:${q.rail || q.identity || ''}:${q.repo}#${q.number}`;
+}
+
+function prepButtonKey(q) {
+  return `${reviewRowKey(q)}@${q.head_sha || q.sha7}`;
+}
+
 function canPrep(q) {
   const full = q.repo || `${q.org}/${q.repo_name}`;
   const rail = WORKSPACES.find(w => w.rail && w.repos.some(r => r.full === full));
@@ -3301,7 +3309,7 @@ function reviewHomeRow(r) {
   const n = q.next || stepForReview(q);
   const prepping = PREPPING.get(prepKey(q.repo_name || q.repo, q.number, q.sha7));
   return {
-    kind: 'review', id: `rev:${q.repo}#${q.number}`, q, pr: q,
+    kind: 'review', id: reviewRowKey(q), q, pr: q,
     entry: r.entry, current: r.prep === 'prepped' ? r.entry : null, prepState: r.prep,
     step: n.step, why: n.why, waitOn: n.wait_on,
     live: prepping && !WAIT_STEPS.has(n.step) ? { label: 'Prepping', at: prepping.at } : null,
@@ -3518,7 +3526,8 @@ function buildWorkspace(g, cfg) {
   const proxy = cfg.github?.proxy || null;
   return {
     id: String(id).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''),
-    label: g.label || owner,
+    label: g.label || (shared ? `${owner} · ${who}` : owner),
+    shared,
     org: owner,
     who,
     gate: prep ? 'named reviewer, mention, or I already reviewed' : null,
@@ -4483,8 +4492,11 @@ function homeSigHtml(row) {
     }
     if (row.prep && !row.live) bits.push(prepChipHtml(row.prep));
   }
-  if (view.ws === 'all' || !isAppTagged(workspaceOf(row))) {
-    bits.push(`<span class="hs">${esc(view.ws === 'all' ? row.repo : shortRepo(row.repo))}</span>`);
+  const ws = wsMeta(workspaceOf(row));
+  if (view.ws === 'all' || !ws.appTagged) {
+    const repo = view.ws === 'all' ? row.repo : shortRepo(row.repo);
+    const login = view.ws === 'all' && ws.shared ? ` · ${ws.who}` : '';
+    bits.push(`<span class="hs">${esc(repo + login)}</span>`);
   }
   bits.push(`<span class="hs">${row.at ? timeHtml(row.at) : '—'}</span>`);
   return bits.join('');
@@ -6127,7 +6139,7 @@ function prepBitsHtml(row) {
 function prepControl(row) {
   const { q, prep } = row;
   const repo = q.repo_name || q.repo;
-  const key = prepKey(q.repo, q.number, q.head_sha || q.sha7);
+  const key = prepButtonKey(q);
   if (PREPPING.has(prepKey(repo, q.number, q.sha7))) return null;
   if (!canPrep(q)) return null;
 
@@ -6684,7 +6696,7 @@ function skillsPageRow() {
     const p = (MINE?.prs || []).find(x => `mine:${x.repo}#${x.number}` === id);
     return p ? mineHomeRow(p) : null;
   }
-  const q = (QUEUE?.prs || []).find(x => `rev:${x.repo}#${x.number}` === id);
+  const q = (QUEUE?.prs || []).find(x => reviewRowKey(x) === id);
   return q ? { kind: 'review', id, q, pr: q } : null;
 }
 
@@ -8234,7 +8246,7 @@ function anchorBlock(t, anchor) {
  *
  *   find:<entry key>   the findings page's PR (and the finding-anchored Ask)
  *   mine:<repo>#<n>    one of mine, from the status sweep
- *   rev:<repo>#<n>     someone else's, from the review queue
+ *   rev:<rail>:<repo>#<n>     someone else's, from the review queue
  *
  * The `mine:` / `rev:` keys ARE the board row ids, so a row's ⋯ item, the
  * comments page and the panels-only page about it all name the same PR.
@@ -8262,7 +8274,7 @@ function discussTarget(src) {
       label: `${shortRepo(p.repo)}#${p.number}`, repoFull: ownerRepo(p) };
   }
   if (s.startsWith('rev:')) {
-    const q = (QUEUE?.prs || []).find(x => `rev:${x.repo}#${x.number}` === s);
+    const q = (QUEUE?.prs || []).find(x => reviewRowKey(x) === s);
     if (!q) return null;
     /* A findings doc counts only when it is about this head: counts from an older
      * one would describe code the agent is not looking at. */
@@ -8542,9 +8554,8 @@ function wire() {
   root.querySelectorAll('[data-prep]').forEach(el => {
     el.addEventListener('click', async (ev) => {
       ev.stopPropagation();
-      const q = (QUEUE?.prs || []).find(
-        x => prepKey(x.repo, x.number, x.head_sha || x.sha7) === el.dataset.prep);
-      if (!q || !canPrep(q)) return;
+      const q = (QUEUE?.prs || []).find(x => prepButtonKey(x) === el.dataset.prep && canPrep(x));
+      if (!q) return;
       const row = reviewQueue('all', q.assigned !== false, !!q.reviewed_current)
         .find(r => r.q === q);
       await requestPrep(q, row);

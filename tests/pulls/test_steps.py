@@ -159,7 +159,8 @@ for(const href of ['https://github.com/example/client/pull/1#issuecomment-1',
     def test_identity_precedes_owner_wide_repo_match(self):
         groups = APP[APP.index("function escapeRe("):APP.index("/* Read config.json")]
         select = APP[APP.index("function workspaceOf("):APP.index("/* ---------- opening a PR")]
-        prep = APP[APP.index("function canPrep("):APP.index("/* ---------- stranded")]
+        prep = APP[APP.index("function reviewRowKey("):APP.index("/* ---------- stranded")]
+        wire = APP[APP.index("  root.querySelectorAll('[data-prep]')"):APP.index("  /* No preventDefault needed any more")]
         node(groups + select + prep + """
 const assert = require('node:assert/strict');
 const ownerRepo = p => p.repo;
@@ -176,6 +177,21 @@ assert.equal(workspaceOf({...p,rail:'example-account-two'}),'example-account-two
 assert.equal(wsMeta('example-account-one').hasReviewers,true);
 assert.equal(canPrep({...p,rail:'example-account-one'}),false);
 assert.equal(canPrep({...p,rail:'example-account-two'}),true);
+const prs=WORKSPACES.map(w=>({...p,number:1,rail:w.id,identity:w.id,head_sha:'a'.repeat(40)}));
+assert.notEqual(reviewRowKey(prs[0]),reviewRowKey(prs[1]));
+const QUEUE={prs}, reviewQueue=()=>prs.map(q=>({q}));
+let click, selected;
+const el={dataset:{prep:prepButtonKey(prs[1])},addEventListener(_,fn){click=fn}};
+const root={querySelectorAll:()=>[el]},requestPrep=(q,row)=>{selected=row.q};
+""" + wire + """
+(async()=>{
+  await click({stopPropagation(){}});
+  assert.equal(selected,prs[1]);
+  el.dataset.prep=prepButtonKey(prs[0]);
+  selected=null;
+  await click({stopPropagation(){}});
+  assert.equal(selected,null);
+})().catch(e=>{console.error(e);process.exitCode=1});
 """, {})
 
     def test_merge_preflight_and_confirm(self):
