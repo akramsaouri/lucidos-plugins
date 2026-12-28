@@ -2333,10 +2333,11 @@ function conflictStyle(p) { return RESOLVABLE.get(p.repo) || 'rebase'; }
  * produce an agent that does the work and then can't publish it. */
 function canResolve(p) {
   return p.state === 'conflict' && !p.cross_repo && !!p.head_ref && !!p.base_ref
-    && RESOLVABLE.has(p.repo) && listens('PrConflictResolutionRequested');
+    && !!listedRepo(p) && RESOLVABLE.has(p.repo) && listens('PrConflictResolutionRequested');
 }
 
 async function requestResolve(p) {
+  if (!canResolve(p)) return;
   const merge = conflictStyle(p) === 'merge';
   const ok = await lucidos.ui.confirm({
     title: merge
@@ -2389,10 +2390,11 @@ async function requestResolve(p) {
  * no, regardless of what else is wrong. */
 function canAddress(p) {
   return (p.threads?.length || 0) > 0 && !p.cross_repo && !!p.head_ref && !!p.base_ref
-    && RESOLVABLE.has(p.repo) && !!LISTENED && LISTENED.has('PrCommentResolutionRequested');
+    && !!listedRepo(p) && RESOLVABLE.has(p.repo) && !!LISTENED && LISTENED.has('PrCommentResolutionRequested');
 }
 
 async function requestAddress(p) {
+  if (!canAddress(p)) return;
   const n = p.threads.length;
   const who = [...new Set(p.threads.map(t => t.author))].join(', ');
   const ok = await lucidos.ui.confirm({
@@ -2528,19 +2530,33 @@ function nameList(xs) {
   return xs.length <= 2 ? xs.join(' and ') : `${xs[0]} and ${xs.length - 1} more`;
 }
 
+/* Owner-wide searches can return unlisted repos and rows for another login.
+ * Neither is permission to act through this group's proxy or resolver. */
+function listedRepo(p, ws = wsMeta(workspaceOf(p))) {
+  if (!p.identity || p.identity.toLowerCase() !== ws.who?.toLowerCase()) return null;
+  return ws.repos?.find(r => r.full.toLowerCase() === p.repo.toLowerCase()) || null;
+}
+
+function canMergeHere(p, ws = wsMeta(workspaceOf(p))) {
+  const repo = listedRepo(p, ws);
+  if (!ws.inAppMerge || !repo || (repo.ci_workflow || null) !== (p.ci_workflow || null)
+      || (nextForMine(p).step === 'merge_unreviewed' && ws.hasReviewers !== false)) return false;
+  const required = repo.ci_checks ?? [];
+  return Array.isArray(required) && Array.isArray(p.ci_checks) && p.ci_checks.length > 0
+    && (required.length ? required.every(name => p.ci_checks.includes(name))
+      : p.ci_checks.every(name => /^(build|ci|tests?)$/i.test(name)));
+}
+
 /* Everything the confirm states, read fresh. Throws a MergeStop on the first
  * thing that is not true. */
 async function mergePreflight(p, ws) {
+  if (!canMergeHere(p, ws)) {
+    throw new MergeStop('Not merged — repository or review settings changed. Refresh Pulls.', { refresh: true });
+  }
   const base = `/repos/${p.repo}`;
   const account = await ghRead(ws, '/user');
   if (!ws.who || account?.login?.toLowerCase() !== ws.who.toLowerCase()) {
     throw new MergeStop('Not merged — the proxy is signed in to a different GitHub account.');
-  }
-  const repo = ws.repos.find(r => r.full.toLowerCase() === p.repo.toLowerCase());
-  const required = repo?.ci_checks || [];
-  if ((repo?.ci_workflow || null) !== (p.ci_workflow || null)
-      || required.some(name => !p.ci_checks?.includes(name))) {
-    throw new MergeStop('Not merged — CI settings changed. Refresh Pulls.', { refresh: true });
   }
   const readPr = () => ghRead(ws, `${base}/pulls/${p.number}`);
   const vet = pr => {
@@ -2639,7 +2655,8 @@ async function mergePreflight(p, ws) {
     ...(pr.requested_reviewers || []).map(u => u.login),
     ...(pr.requested_teams || []).map(t => t.slug || t.name),
   ].filter(Boolean);
-  const unreviewed = !verdicts.length && !requested.length && p.next?.step === 'merge_unreviewed';
+  const unreviewed = !verdicts.length && !requested.length && ws.hasReviewers === false
+    && nextForMine(p).step === 'merge_unreviewed';
   if (!onHead.length && !unreviewed && requested.length && !approved.length) {
     throw new MergeStop(`Not merged — waiting on ${nameList(requested)} to review.`);
   }
@@ -2667,7 +2684,7 @@ async function requestMerge(p) {
   const ws = wsMeta(workspaceOf(p));
   const key = resolveKey(p);
   /* The second tap of a double tap lands here, while the first is in flight. */
-  if (!ws.inAppMerge || MERGING.has(key) || !mergeVerified(p)
+  if (!canMergeHere(p, ws) || MERGING.has(key) || !mergeVerified(p)
       || !['merge', 'merge_unreviewed', 'feedback'].includes(nextForMine(p).step)) return;
   const phase = ph => {
     if (ph) MERGING.set(key, { phase: ph, at: Date.now() }); else MERGING.delete(key);
@@ -2691,7 +2708,16 @@ async function requestMerge(p) {
     requestStatusRefresh(`Re-read PR status after ${p.repo}#${p.number} was merged from Pulls`);
   };
 
+  // Settings can change while the board or the confirmation dialog is open.
+  const stillAllowed = async () => {
+    await loadConfig();
+    const current = wsMeta(workspaceOf(p));
+    return current.id === ws.id && current.inAppMerge?.proxy === ws.inAppMerge.proxy
+      && canMergeHere(p, current);
+  };
+  const changed = () => refuse('Not merged — Pulls settings changed. Refresh Pulls.', 'warning', true);
   phase('checking');
+  if (!await stillAllowed()) return changed();
   let pre;
   try {
     pre = await mergePreflight(p, ws);
@@ -2713,8 +2739,8 @@ async function requestMerge(p) {
 
   const ok = await lucidos.ui.confirm({
     title: unreviewed && !approvers.length
-      ? `Merge #${p.number} into ${into} without review?`
-      : `Merge #${p.number} into ${into}?`,
+      ? `Merge ${p.repo}#${p.number} into ${into} without review?`
+      : `Merge ${p.repo}#${p.number} into ${into}?`,
     message: `${pr.title}\n\nSquash-merges ${sha.slice(0, 7)} into ${into} as one commit. `
       + (approvers.length
         ? `Approved by ${approvers.join(', ')} on this commit · ${checks}.`
@@ -2723,6 +2749,7 @@ async function requestMerge(p) {
   });
   if (!ok) return phase(null);
 
+  if (!await stillAllowed()) return changed();
   phase('merging');
   let res;
   try {
@@ -3476,14 +3503,15 @@ function buildWorkspace(g, cfg) {
   const prep = g.prep !== false;
   const proxy = cfg.github?.proxy || null;
   return {
-    id: String(g.id || owner).toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+    id: String(g.id || owner).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''),
     label: g.label || owner,
     org: owner,
     who: g.login || cfg.me[0],
     gate: prep ? 'named reviewer, mention, or I already reviewed' : null,
     rail: prep && repos.length > 0,
     ghConfigDir: g.gh_config_dir || cfg.github?.gh_config_dir || '~/.config/gh',
-    inAppMerge: g.in_app_merge && proxy ? { proxy } : null,
+    hasReviewers: !Array.isArray(cfg.team?.reviewers ?? []) || !!cfg.team?.reviewers?.length,
+    inAppMerge: g.in_app_merge === true && proxy ? { proxy } : null,
     ghProxy: proxy,
     shippedLane: !!g.shipped_lane,
     appTagged: !!g.app_tagged,
@@ -3541,9 +3569,14 @@ function isMe(login) { return !!login && ME.has(String(login).toLowerCase()); }
 function workspaceOf(pr) {
   const hay = `${pr.repo || ''} ${pr.url || ''}`;
   const full = ownerRepo(pr).toLowerCase();
-  const ws = WORKSPACES.find(w => w.repos.some(r => r.full.toLowerCase() === full))
-    || WORKSPACES.find(w => w.org.toLowerCase() === full.split('/')[0])
-    || (!full.includes('/') && WORKSPACES.find(w => w.match(hay)));
+  // The review queue records a rail id. Own-PR snapshots record a login.
+  const source = pr.pr || pr;
+  const candidates = source.rail ? WORKSPACES.filter(w => w.id === source.rail)
+    : source.identity ? WORKSPACES.filter(w => w.who.toLowerCase() === source.identity.toLowerCase())
+    : WORKSPACES;
+  const ws = candidates.find(w => w.repos.some(r => r.full.toLowerCase() === full))
+    || candidates.find(w => w.org.toLowerCase() === full.split('/')[0])
+    || (!full.includes('/') && candidates.find(w => w.match(hay)));
   return ws ? ws.id : 'other';
 }
 
@@ -4433,8 +4466,8 @@ function homeSigHtml(row) {
     }
     if (row.prep && !row.live) bits.push(prepChipHtml(row.prep));
   }
-  if (view.ws === 'all' && !isAppTagged(workspaceOf(row))) {
-    bits.push(`<span class="hs">${esc(shortRepo(row.repo))}</span>`);
+  if (view.ws === 'all' || !isAppTagged(workspaceOf(row))) {
+    bits.push(`<span class="hs">${esc(view.ws === 'all' ? row.repo : shortRepo(row.repo))}</span>`);
   }
   bits.push(`<span class="hs">${row.at ? timeHtml(row.at) : '—'}</span>`);
   return bits.join('');
@@ -4497,7 +4530,7 @@ function stepAction(row) {
     return { kind: 'wait', label: row.step === 'pool' ? 'Team request' : (row.why || 'Waiting') };
   }
   const p = row.pr;
-  const inApp = wsMeta(workspaceOf(p)).inAppMerge;
+  const inApp = canMergeHere(p);
   switch (row.step) {
     case 'conflicts':
       if (canResolve(p)) {
@@ -4586,7 +4619,7 @@ function mineDrawerHtml(row) {
   const addr = addressMenuItem(p);
   /* Merge is the step on Read feedback rows only once it is truly verified. */
   const merge = !row.live && row.step === 'feedback' && mergeVerified(p)
-    ? (wsMeta(workspaceOf(p)).inAppMerge
+    ? (canMergeHere(p)
       ? { attrs: `data-merge="${esc(key)}"`, title: esc('Squash-merge from here. Checks GitHub first.'), label: 'Merge' }
       : { html: `<a class="btn-inline" href="${esc(p.url)}" target="${LINK_TARGET}" rel="noopener"${openAttrs(p)}>Merge on GitHub ↗</a>` })
     : null;
@@ -5341,6 +5374,9 @@ const atMs = s => Date.parse(s || '') || 0;
 async function fetchActivity(p) {
   const [owner, name] = String(p.repo || '').split('/');
   const ws = wsMeta(workspaceOf(p));
+  if (!p.identity || p.identity.toLowerCase() !== ws.who?.toLowerCase()) {
+    throw new Error('Cannot verify the saved GitHub identity');
+  }
   const proxy = ws.ghProxy;
   if (!proxy) throw new Error('No GitHub proxy configured');
   const res = await ghFetch(proxy, '/graphql', {

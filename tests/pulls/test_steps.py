@@ -17,7 +17,7 @@ APP = (PLUGIN / "apps/review-cockpit/index.html").read_text()
 WIDGET = (PLUGIN / "apps/pulls-glance/index.html").read_text()
 HEAD = "a" * 40
 OTHER = HEAD[:7] + "b" * 33
-GREEN = dict(repo="example/client", number=1, review_decision="APPROVED", mergeable="MERGEABLE",
+GREEN = dict(identity="viewer", repo="example/client", number=1, review_decision="APPROVED", mergeable="MERGEABLE",
              head_sha=HEAD, sha7=HEAD[:7], ci_head=HEAD, ci="SUCCESS", ci_checks=["tests"])
 PROOF = dict(file="build.yml", workflow_id=1, repo=GREEN["repo"], number=1, state="active",
              head_sha=HEAD, run_id=2, attempt=3, checks=["tests"], result="SUCCESS")
@@ -110,14 +110,33 @@ assert.ok(!sameReviewHead(pr,{...row,head_sha:other}));
 assert.ok(!sameReviewHead(pr,{...row,head_sha:null}));
 """, dict(row=GREEN, other=OTHER))
 
+    def test_identity_precedes_owner_wide_repo_match(self):
+        groups = APP[APP.index("function escapeRe("):APP.index("/* Read config.json")]
+        select = APP[APP.index("function workspaceOf("):APP.index("/* ---------- opening a PR")]
+        node(groups + select + """
+const assert = require('node:assert/strict');
+const ownerRepo = p => p.repo;
+const cfg = {github:{proxy:'fixture'},team:{reviewers:['reviewer']}};
+const WORKSPACES = ['one','two'].map(id => buildWorkspace(
+  {id,owner:'example',login:'account-'+id,repos:[id],in_app_merge:true},cfg));
+const p = {identity:'account-one',repo:'example/two'};
+assert.equal(workspaceOf(p),'one');
+assert.equal(workspaceOf({pr:p,repo:p.repo}),'one');
+assert.equal(workspaceOf({...p,identity:'unknown'}),'other');
+assert.equal(workspaceOf({...p,rail:'two',identity:'two'}),'two');
+assert.equal(wsMeta('one').hasReviewers,true);
+""", {})
+
     def test_merge_preflight_and_confirm(self):
         merge = APP[APP.index("let MERGING ="):APP.index("/* Ask the rail to review one PR")]
         node(block(APP) + "\n" + merge + """
 const assert = require('node:assert/strict');
 const {row, other, off} = JSON.parse(require('fs').readFileSync(0));
 const sha = row.head_sha;
-const ws = {who:'viewer', repos:[{full:row.repo,ci_workflow:row.ci_workflow}],inAppMerge:{proxy:'fixture'}};
-const workspaceOf = () => 'example', wsMeta = () => ws, isMe = () => false;
+const ws = {id:'example',who:'viewer',hasReviewers:false, repos:[{full:row.repo,ci_workflow:row.ci_workflow}],inAppMerge:{proxy:'fixture'}};
+const workspaceOf = () => 'example', wsMeta = () => current, isMe = () => false;
+let current, update;
+const loadConfig = async () => { current = update() };
 const render = () => {}, resolveKey = () => 'test';
 const pr = {state:'open', head:{sha}, mergeable:true, mergeable_state:'clean'};
 const run = {id:2,run_attempt:3,run_number:1,head_sha:sha,event:'pull_request',workflow_id:1,
@@ -125,25 +144,41 @@ const run = {id:2,run_attempt:3,run_number:1,head_sha:sha,event:'pull_request',w
 const check = {name:'tests',head_sha:sha,status:'completed',conclusion:'success'};
 const approval = {user:{login:'reviewer'},state:'APPROVED',commit_id:sha};
 let answers, writes, confirms, ok;
-const lucidos = {ui:{toast(){},confirm(){confirms++;return ok}},events:{emit(){}},proxy:()=>({
+const lucidos = {ui:{toast(){},confirm(opts){confirms++;assert.ok(opts.title.includes(row.repo));return ok}},events:{emit(){}},proxy:()=>({
   fetch:async (path,opts)=>{
     if (opts.method === 'PUT') writes.push(JSON.parse(opts.body));
     return {status:200,json:async()=>answers.shift()};
   }
 })};
 async function test({p=row,user='viewer',state='active',latest=run,checks=[check],reviews=[approval],
-                     live=pr,confirm=true,expected=0}={}) {
+                     live=pr,confirm=true,expected=0,step='merge',policy=ws,
+                     reload=()=>policy,confirmed=+(!confirm || expected>0)}={}) {
+  current=policy; update=reload;
   answers=[{login:user}, live, {id:1,path:'.github/workflows/build.yml',state},
     {total_count:1,workflow_runs:[latest]}, {total_count:checks.length,check_runs:checks},reviews,{merged:true}];
   writes=[]; confirms=0; ok=confirm; MERGING.clear();
-  await requestMerge({...p,next:{step:'merge'}});
-  assert.equal(confirms, +(!confirm || expected>0));
+  await requestMerge({...p,next:{step}});
+  assert.equal(confirms,confirmed);
   assert.equal(writes.length,expected);
   if (expected) assert.equal(writes[0].sha,sha);
 }
 (async()=>{
   await test({expected:1});
   await test({confirm:false});
+  await test({policy:{...ws,repos:[]}});
+  await test({p:{...row,identity:'other'}});
+  await test({p:{...row,identity:undefined}});
+  const solo={p:{...row,review_decision:null,has_reviewers:false},step:'merge_unreviewed',reviews:[]};
+  await test({...solo,expected:1});
+  await test({...solo,policy:{...ws,hasReviewers:true}});
+  await test({...solo,reload:()=>({...ws,hasReviewers:true})});
+  await test({...solo,reload:()=>confirms ? {...ws,hasReviewers:true} : ws,confirmed:1});
+  await test({reload:()=>confirms ? {...ws,inAppMerge:null} : ws,confirmed:1});
+  const custom=['custom suite'];
+  const mapped={p:{...row,ci_checks:custom,workflow:{...row.workflow,checks:custom}},
+    checks:[{...check,name:custom[0]}]};
+  await test(mapped);
+  await test({...mapped,policy:{...ws,repos:[{...ws.repos[0],ci_checks:custom}]},expected:1});
   await test({user:'another'});
   await test({p:off});
   await test({state:'disabled_manually'});
@@ -161,7 +196,7 @@ async function test({p=row,user='viewer',state='active',latest=run,checks=[check
         activity = APP[APP.index("const ACTIVITY_QUERY"):APP.index("let ACTIVITY_SEQ")]
         node(activity + """
 const assert = require('node:assert/strict');
-const p = {repo:'example/client',number:1,
+const p = {identity:'viewer',repo:'example/client',number:1,
   feedback:[{kind:'review_body',review_state:'APPROVED',excerpt:'Saved suggestion'}]};
 const ws = {who:'viewer'};
 const workspaceOf = () => 'example', wsMeta = () => ws;
@@ -185,6 +220,8 @@ async function ghFetch(proxy,path,opts) {
   assert.equal(calls,0);
   assert.equal(savedActivity(p).items[0].body,'Saved suggestion');
   ws.ghProxy='test';
+  await assert.rejects(fetchActivity({...p,identity:'other'}));
+  assert.equal(calls,0);
   await assert.rejects(fetchActivity(p));
   login=ws.who;
   const {items}=await fetchActivity(p);
