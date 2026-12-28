@@ -66,7 +66,7 @@ All other Pulls state (findings, sweeps, lanes, drafts, avatars) lives beside it
 | `github.gh_config_dir` | The `gh` CLI config dir to resolve a login's token from when no credential is set: `gh auth token --user <login>`. | `~/.config/gh` |
 | `github.proxy` | Name of a `data/config/apis.json` proxy for `https://api.github.com`. Live Activity and optional in-app Merge use it only for the matching login. | none: saved excerpts and GitHub links |
 | `groups[]` | One per GitHub owner (org or user) and identity. Each group is one tab in Pulls and one review rail. | at least one |
-| `groups[].id` / `label` | Tab id (`[a-z0-9-]`) and the label shown on it. | owner |
+| `groups[].id` / `label` | Distinct tab id (`[a-z0-9-]`) and the label shown on it. | owner, or `owner-login` for the id when several groups watch one owner |
 | `groups[].owner` | The GitHub org or user. | required |
 | `groups[].login` | Which of `me` can see this owner. | first of `me` |
 | `groups[].gh_config_dir` | Per-group override, for an org only a second account can see (say, a SAML-gated work org): that login's `gh` config dir. A group whose login differs from the credential's account should leave `github.credential` unset and rely on `gh`. | `github.gh_config_dir` |

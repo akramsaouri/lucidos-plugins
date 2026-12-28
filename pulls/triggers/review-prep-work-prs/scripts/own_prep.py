@@ -8,7 +8,7 @@ on my own PR was a to-do nobody ran. See knowhow/review-prep-rail.md § "Own PRs
 Gate, per PR in my-prs.json:
   1. not a draft
   2. repo is listed in the Pulls config (a registered repo + artifact slug), in a group
-     with automatic prep enabled
+     with automatic prep enabled for the saved login
   3. no lanes file for <slug>-<pr>-<sha7> yet  -> terminal
   4. head pushed >= DEBOUNCE_MIN ago           -> a push sequence collapses to one pass
   5. no OwnPrPrepRequested for that key younger than STALE_HOURS -> in flight
@@ -34,13 +34,13 @@ def data_path(rel):
 
 
 def repo_table():
-    """'org/repo' -> (rail, folder, slug)."""
+    """(login, org/repo) -> (rail, folder, slug)."""
     out = {}
     for rail in RAILS:
         if not rail["auto_prep"]:
             continue  # a status refresh must not start prep in manual mode
         for gh_repo, (folder, slug) in rail["repos"].items():
-            out[f"{rail['org']}/{gh_repo}"] = (rail, folder, slug)
+            out[(rail["me"].lower(), f"{rail['org']}/{gh_repo}".lower())] = (rail, folder, slug)
     return out
 
 
@@ -66,9 +66,9 @@ def main():
         name = f"{pr.get('repo')}#{pr.get('number')} {pr.get('sha7')}"
         if pr.get("draft"):
             continue
-        hit = table.get(pr.get("repo"))
+        hit = table.get(((pr.get("identity") or "").lower(), (pr.get("repo") or "").lower()))
         if not hit:
-            print(f"own_prep: {name}: skip, no registered folder for this repo")
+            print(f"own_prep: {name}: skip, no automatic prep for this login and repo")
             continue
         rail, folder, slug = hit
         number, sha7 = pr["number"], (pr.get("sha7") or "")[:7]

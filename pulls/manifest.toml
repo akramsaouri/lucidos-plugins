@@ -90,7 +90,8 @@ Ask which repos to watch, as `owner/repo`. For each:
 - **Conflict style:** read the clone's tracked `.claude/settings.json`. If it denies `Bash(git push --force*)`
   or `Bash(git push -f*)`, set `"conflict_style": "merge"`; otherwise leave the default, `rebase`.
 
-Group the repos by owner and login, one group per tab. For new groups offer manual prep (`prep: "manual"`,
+Group the repos by owner and login, one group per tab. Use distinct group ids and labels when
+multiple logins watch the same owner. For new groups offer manual prep (`prep: "manual"`,
 Prep and Re-prep in the drawer), automatic prep (`prep: true`, including own-PR prep on status refresh),
 or no prep (`prep: false`). Keep discovery at `search` unless list mode is needed. For custom CI, ask which
 check names and, optionally, which required GitHub Actions workflow filename to use. For the latter, explain

@@ -2220,11 +2220,13 @@ async function loadPrepping() {
   }
 }
 
-/* Which repos can be prepped — the same config groups detect.py turns into rails,
- * the same way RESOLVABLE mirrors REPOS in the conflict resolver, and for the same
- * reason: the app must not offer a button the trigger will refuse. A PR outside this list
- * still renders, just without the button. */
-let PREPPABLE = new Set();   // filled by loadConfig()
+/* The on-demand trigger selects the first prep-enabled rail listing this
+ * full name. Another rail's owner-wide results cannot borrow that opt-in. */
+function canPrep(q) {
+  const full = q.repo || `${q.org}/${q.repo_name}`;
+  const rail = WORKSPACES.find(w => w.rail && w.repos.some(r => r.full === full));
+  return !!rail && rail.id === workspaceOf(q) && listens('ReviewPrepManualRequested');
+}
 
 /* ---------- stranded worktrees ----------
  *
@@ -2324,16 +2326,20 @@ function strandHtml(s) {
  * cannot be inferred; it is a per-repo fact. The confirm dialog and the button
  * subtitle read from it, because a dialog promising a force-push on a repo that
  * forbids one is how a click becomes a wasted 20-minute agent run. */
-let RESOLVABLE = new Map();   // repo -> 'rebase' | 'merge', filled by loadConfig()
+let RESOLVABLE = new Map();   // full repo name -> workspace, filled by loadConfig()
 
-function conflictStyle(p) { return RESOLVABLE.get(p.repo) || 'rebase'; }
+function conflictStyle(p) { return listedRepo(p)?.conflict_style === 'merge' ? 'merge' : 'rebase'; }
+function resolverMatches(p) {
+  const ws = RESOLVABLE.get(p.repo.toLowerCase());
+  return !!ws && ws.id === workspaceOf(p) && !!listedRepo(p, ws);
+}
 
 /* A fork head is excluded, not hidden: there are no push rights on someone else's
  * branch, so the resolution has to go through them. Offering the button would
  * produce an agent that does the work and then can't publish it. */
 function canResolve(p) {
   return p.state === 'conflict' && !p.cross_repo && !!p.head_ref && !!p.base_ref
-    && !!listedRepo(p) && RESOLVABLE.has(p.repo) && listens('PrConflictResolutionRequested');
+    && resolverMatches(p) && listens('PrConflictResolutionRequested');
 }
 
 async function requestResolve(p) {
@@ -2390,7 +2396,7 @@ async function requestResolve(p) {
  * no, regardless of what else is wrong. */
 function canAddress(p) {
   return (p.threads?.length || 0) > 0 && !p.cross_repo && !!p.head_ref && !!p.base_ref
-    && !!listedRepo(p) && RESOLVABLE.has(p.repo) && !!LISTENED && LISTENED.has('PrCommentResolutionRequested');
+    && resolverMatches(p) && !!LISTENED && LISTENED.has('PrCommentResolutionRequested');
 }
 
 async function requestAddress(p) {
@@ -3258,7 +3264,7 @@ function lastActivityAt(p) {
 function prepCell(row) {
   const { q, entry, prep } = row;
   const repo = q.repo_name || q.repo;
-  if (!PREPPABLE.has(q.repo || `${q.org}/${q.repo_name}`) || !listens('ReviewPrepManualRequested')) return null;
+  if (!canPrep(q)) return null;
   if (PREPPING.get(prepKey(repo, q.number, q.sha7))) {
     return { key: 'prepping', label: 'Prepping', live: true };
   }
@@ -3501,6 +3507,9 @@ function escapeRe(t) { return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); 
 
 function buildWorkspace(g, cfg) {
   const owner = String(g.owner || '');
+  const who = g.login || cfg.me[0];
+  const shared = (cfg.groups || []).filter(other => String(other.owner).toLowerCase() === owner.toLowerCase()).length > 1;
+  const id = g.id || (shared ? `${owner}-${who}` : owner);
   const repos = (g.repos || []).map(r => (typeof r === 'string' ? { name: r } : r))
     .filter(r => r && r.name).map(r => ({ ...r, name: String(r.name).split('/').pop() }));
   const ownerRe = new RegExp(`(^|[\\s/])${escapeRe(owner)}/`, 'i');
@@ -3508,10 +3517,10 @@ function buildWorkspace(g, cfg) {
   const prep = g.prep !== false;
   const proxy = cfg.github?.proxy || null;
   return {
-    id: String(g.id || owner).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''),
+    id: String(id).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''),
     label: g.label || owner,
     org: owner,
-    who: g.login || cfg.me[0],
+    who,
     gate: prep ? 'named reviewer, mention, or I already reviewed' : null,
     rail: prep && repos.length > 0,
     ghConfigDir: g.gh_config_dir || cfg.github?.gh_config_dir || '~/.config/gh',
@@ -3534,19 +3543,24 @@ async function loadConfig() {
     if (!me.length) throw new Error('it names no GitHub login in `me`');
     if (!(raw.groups || []).length) throw new Error('it watches no repos yet');
     CONFIG = { ...raw, me };
+    WORKSPACES = CONFIG.groups.map(g => buildWorkspace(g, CONFIG));
+    const ids = WORKSPACES.map(w => w.id);
+    if (ids.includes('') || new Set(ids).size !== ids.length) {
+      throw new Error('Give each Pulls group a distinct id');
+    }
     CONFIG_ERROR = null;
   } catch (e) {
     CONFIG = null;
     CONFIG_ERROR = e?.httpCode === 404 || /not found|404/i.test(String(e?.message || e))
       ? 'missing' : String(e?.message || e);
   }
-  WORKSPACES = CONFIG ? CONFIG.groups.map(g => buildWorkspace(g, CONFIG)) : [];
+  if (!CONFIG) WORKSPACES = [];
   ME = new Set((CONFIG?.me || []).map(m => String(m).toLowerCase()));
-  const listed = WORKSPACES.flatMap(w => w.repos);
-  /* Mirrors the rails: Prep only where the group preps, Resolve on every listed
-   * repo, with its own conflict style. */
-  PREPPABLE = new Set(WORKSPACES.filter(w => w.rail).flatMap(w => w.repos.map(r => r.full)));
-  RESOLVABLE = new Map(listed.map(r => [r.full, r.conflict_style === 'merge' ? 'merge' : 'rebase']));
+  // The conflict and comment triggers resolve a full name to its first listed group.
+  RESOLVABLE = new Map();
+  for (const w of WORKSPACES) for (const r of w.repos) {
+    if (!RESOLVABLE.has(r.full.toLowerCase())) RESOLVABLE.set(r.full.toLowerCase(), w);
+  }
   const def = CONFIG?.default_tab;
   DEFAULT_WS = def && (def === 'all' || WORKSPACES.some(w => w.id === def))
     ? def : (WORKSPACES[0]?.id || 'all');
@@ -6115,7 +6129,7 @@ function prepControl(row) {
   const repo = q.repo_name || q.repo;
   const key = prepKey(q.repo, q.number, q.head_sha || q.sha7);
   if (PREPPING.has(prepKey(repo, q.number, q.sha7))) return null;
-  if (!PREPPABLE.has(q.repo || `${q.org}/${q.repo_name}`) || !listens('ReviewPrepManualRequested')) return null;
+  if (!canPrep(q)) return null;
 
   const label = prep === 'prepped' ? 'Re-prep'
     : prep === 'stale' ? 'Re-prep at this head'
@@ -8530,7 +8544,7 @@ function wire() {
       ev.stopPropagation();
       const q = (QUEUE?.prs || []).find(
         x => prepKey(x.repo, x.number, x.head_sha || x.sha7) === el.dataset.prep);
-      if (!q) return;
+      if (!q || !canPrep(q)) return;
       const row = reviewQueue('all', q.assigned !== false, !!q.reviewed_current)
         .find(r => r.q === q);
       await requestPrep(q, row);

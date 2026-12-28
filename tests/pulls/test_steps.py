@@ -159,18 +159,23 @@ for(const href of ['https://github.com/example/client/pull/1#issuecomment-1',
     def test_identity_precedes_owner_wide_repo_match(self):
         groups = APP[APP.index("function escapeRe("):APP.index("/* Read config.json")]
         select = APP[APP.index("function workspaceOf("):APP.index("/* ---------- opening a PR")]
-        node(groups + select + """
+        prep = APP[APP.index("function canPrep("):APP.index("/* ---------- stranded")]
+        node(groups + select + prep + """
 const assert = require('node:assert/strict');
 const ownerRepo = p => p.repo;
-const cfg = {github:{proxy:'fixture'},team:{reviewers:['reviewer']}};
-const WORKSPACES = ['one','two'].map(id => buildWorkspace(
-  {id,owner:'example',login:'account-'+id,repos:[id],in_app_merge:true},cfg));
+const listens = () => true;
+const cfg = {github:{proxy:'fixture'},team:{reviewers:['reviewer']},
+  groups:['one','two'].map(id=>({owner:'example',login:'account-'+id,repos:[id],in_app_merge:true}))};
+const WORKSPACES = cfg.groups.map(g=>buildWorkspace(g,cfg));
+assert.deepEqual(WORKSPACES.map(w=>w.id),['example-account-one','example-account-two']);
 const p = {identity:'account-one',repo:'example/two'};
-assert.equal(workspaceOf(p),'one');
-assert.equal(workspaceOf({pr:p,repo:p.repo}),'one');
+assert.equal(workspaceOf(p),'example-account-one');
+assert.equal(workspaceOf({pr:p,repo:p.repo}),'example-account-one');
 assert.equal(workspaceOf({...p,identity:'unknown'}),'other');
-assert.equal(workspaceOf({...p,rail:'two',identity:'two'}),'two');
-assert.equal(wsMeta('one').hasReviewers,true);
+assert.equal(workspaceOf({...p,rail:'example-account-two'}),'example-account-two');
+assert.equal(wsMeta('example-account-one').hasReviewers,true);
+assert.equal(canPrep({...p,rail:'example-account-one'}),false);
+assert.equal(canPrep({...p,rail:'example-account-two'}),true);
 """, {})
 
     def test_merge_preflight_and_confirm(self):

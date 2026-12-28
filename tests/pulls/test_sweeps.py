@@ -109,6 +109,41 @@ class Sweeps(unittest.TestCase):
                 self.assertEqual(emitted["replaces_findings"], redo)
                 self.assertEqual(emitted["head_sha"], HEAD)
 
+    def test_shared_owner_keeps_automatic_actions_and_workflows_on_their_login(self):
+        import auto_conflicts
+        import own_prep
+        group = dict(owner="example", login="second", prep="automatic",
+                     repos=[dict(name="api", ci_workflow="build.yml", auto_resolve_conflicts=True)])
+        raw = dict(me=["viewer", "second"], groups=[self.group, group])
+        Path(pulls_config.config_path()).write_text(json.dumps(raw))
+        first, second = self.mine.load_identities()
+        self.assertEqual(first["groups"], ["example-viewer"])
+        self.assertEqual(second["groups"], ["example-second"])
+        self.assertNotIn("example/api", first["repos"])
+        self.assertEqual(second["repos"]["example/api"]["ci_workflow"], "build.yml")
+        with self.assertRaises(pulls_config.ConfigError):
+            pulls_config.normalise(dict(raw, groups=[dict(self.group, id="Group A"), dict(group, id="group-a")]))
+        base = dict(repo="Example/API", sha7=HEAD[:7], head_sha=HEAD, mergeable="CONFLICTING",
+                    head_ref="topic", base_ref="main", url="https://github.com/example/api/pull/1")
+        rows = [dict(base, number=1, identity="viewer"), dict(base, number=2),
+                dict(base, number=3, identity="SECOND")]
+        snapshot = Path(pulls_config.config_path()).with_name("my-prs.json")
+        snapshot.write_text(json.dumps(dict(prs=rows)))
+        with patch.object(own_prep, "RAILS", self.detect.load_rails()), \
+                patch.object(own_prep, "data_path", side_effect=lambda rel: snapshot.parent / Path(rel).name), \
+                patch.object(own_prep, "events", return_value=[]), patch.object(own_prep.subprocess, "run") as emit:
+            emit.return_value.returncode = 0
+            self.assertEqual(own_prep.main(), 0)
+            emit.assert_called_once()
+            payload = json.loads(emit.call_args.args[0][-1])
+            self.assertEqual((payload["pr"], payload["login"], payload["rail"]), (3, "second", "example-second"))
+        with patch.object(auto_conflicts, "events", return_value=[]), patch.object(auto_conflicts.subprocess, "run") as run:
+            run.return_value.stdout = str(snapshot)
+            run.return_value.returncode = 0
+            self.assertEqual(auto_conflicts.main(), 0)
+            self.assertEqual(run.call_count, 2)  # One snapshot path lookup and one event.
+            self.assertEqual(json.loads(run.call_args.args[0][-1])["pr"], 3)
+
     def test_retry_uses_only_final_head_and_keeps_approval_feedback(self):
         ident, = self.mine.load_identities()
         first = dict(sample(CHECK), mergeable="UNKNOWN")

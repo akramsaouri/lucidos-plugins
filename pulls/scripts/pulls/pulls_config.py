@@ -107,8 +107,11 @@ def normalise(raw):
         owner = g.get("owner")
         if not owner:
             raise ConfigError(f"a group in {REL_CONFIG} has no `owner`")
-        gid = _slug(g.get("id") or owner)
         login = g.get("login") or me[0]
+        shared = sum(str(other.get("owner")).lower() == owner.lower() for other in raw["groups"]) > 1
+        gid = _slug(g.get("id") or (f"{owner}-{login}" if shared else owner))
+        if not gid or any(other["id"] == gid for other in groups):
+            raise ConfigError(f"Give each Pulls group a distinct id, including {owner} for {login}")
         repos = []
         for r in g.get("repos") or []:
             if isinstance(r, str):
