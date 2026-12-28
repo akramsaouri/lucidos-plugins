@@ -51,7 +51,7 @@ All other Pulls state (findings, sweeps, lanes, drafts, avatars) lives beside it
     }
   ],
   "team": {
-    "reviewers": ["jane-doe", "sam-lee"],
+    "reviewers": ["reviewer-a", "reviewer-b"],
     "teams_that_ask_me": []
   },
   "browser": { "app": null, "profile": null },
@@ -64,7 +64,7 @@ All other Pulls state (findings, sweeps, lanes, drafts, avatars) lives beside it
 | `me` | Every GitHub login that is you. A PR authored by any of them is yours (own-PR lane, never review-prepped); a review by any of them is your review. | required |
 | `github.credential` | Name of a Lucidos credential holding a GitHub token (`api.github.com`). Scripts pass it to `gh` as `GH_TOKEN`. The engine gives a script a `CRED_*` only when the script's file names it, and the Pulls scripts declare `CRED_GITHUB`, so **name the credential `github`** or the scripts won't see it and fall back to `gh`. | none: use `gh` |
 | `github.gh_config_dir` | The `gh` CLI config dir to resolve a login's token from when no credential is set: `gh auth token --user <login>`. | `~/.config/gh` |
-| `github.proxy` | Name of a `data/config/apis.json` proxy for `https://api.github.com`. Only in-app Merge uses it. | none: Merge links to GitHub |
+| `github.proxy` | Name of a `data/config/apis.json` proxy for `https://api.github.com`. Live Activity and optional in-app Merge use it only for the matching login. | none: saved excerpts and GitHub links |
 | `groups[]` | One per GitHub owner (org or user) and identity. Each group is one tab in Pulls and one review rail. | at least one |
 | `groups[].id` / `label` | Tab id (`[a-z0-9-]`) and the label shown on it. | owner |
 | `groups[].owner` | The GitHub org or user. | required |
@@ -76,13 +76,15 @@ All other Pulls state (findings, sweeps, lanes, drafts, avatars) lives beside it
 | `groups[].repos[].local_path` | The local clone, when the registered repository can't say. The conflict resolver checks it for stranded worktrees. | registered repo path |
 | `groups[].repos[].conflict_style` | `rebase` (rebase + force-push-with-lease) or `merge` (merge the base in + plain push). Use `merge` on a repo whose settings deny force-push. | `rebase` |
 | `groups[].repos[].auto_resolve_conflicts` | Start the conflict resolver on your own PRs here as soon as GitHub reports a conflict. | `false` |
+| `groups[].repos[].ci_checks` | Exact check run names. All listed checks must succeed on the head. For a configured workflow these must also be its job names. Omit for standard names. | Any of `build`, `ci`, `test`, `tests` (case-insensitive) |
+| `groups[].repos[].ci_workflow` | Optional required Actions workflow filename, e.g. `build.yml`. Use a workflow triggered on pull requests. GitHub Actions read access is required for this repo. | none |
 | `groups[].any_repo` | Also show review requests from any other repo of this owner. Those PRs show in Pulls but are never review-prepped. | `false` |
 | `groups[].discovery` | `search`: find PRs with `review-requested:@me` / `mentions:@me` (scales to big repos). `list`: list each repo's open PRs (no search-index lag; best for small, fast repos). Either way the per-PR request check is the gate. | `search` |
-| `groups[].prep` | Run the deep review prep on PRs here that you are asked to review, and the own-PR prep pass on your own PRs here. | `true` |
-| `groups[].in_app_merge` | Merge from inside Pulls through `github.proxy`, after a live pre-flight (open, not draft, same head, clean, checks green, approved on this head). Needs `github.proxy`. | `false` |
+| `groups[].prep` | `"manual"` keeps Prep and Re-prep but skips automatic reviews and own-PR prep. `true` or `"automatic"` also permits scheduled reviews and own-PR prep. `false` disables both buttons and background prep. All modes support status and queue sweeps. | `true` for existing configurations |
+| `groups[].in_app_merge` | Merge from inside Pulls through `github.proxy`, after a live pre-flight (open, not draft, same head, clean, checks green, approved on this head or explicitly shown as Merge unreviewed). Needs `github.proxy`. | `false` |
 | `groups[].shipped_lane` | Show a "Shipped by me" lane (your merges in the last 7 days) on this tab. | `false` |
 | `groups[].app_tagged` | Tag each row with its repo name, for an owner whose repos are separate apps. | `false` |
-| `team.reviewers` | Teammates' logins. Pulls shows them by name in "waiting on" and in the merged-without-you lane. | `[]` |
+| `team.reviewers` | Teammates' logins. An empty list allows Merge unreviewed when no review was requested or recorded and the head passes the merge checks. | `[]` |
 | `team.teams_that_ask_me` | GitHub team slugs whose review request counts as asking you. By default a team request is the unassigned pool, not an ask, since CODEOWNERS catch-alls put one on every PR. | `[]` |
 | `browser.app` / `browser.profile` | Open PR uses `open -na "<app>" --args --profile-directory="<profile>"` when both are set, `open -a "<app>"` with just the app, and the system default browser otherwise. | default browser |
 | `default_tab` | The tab Pulls opens on a device that never picked one. `all` is the union. | first group |

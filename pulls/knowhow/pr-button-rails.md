@@ -176,23 +176,24 @@ GitHub.
   `commit_title: "<PR title> (#n)"` → *Merged*, then `PrMergedFromPulls` (a record) and
   `PrStatusRefreshRequested`. Every refusal gives the button back. The confirm stays: a
   merge can't be undone, and a stray tap on a phone must not merge.
-- **The pre-flight is the gate**, read live, never trusted from the sweep: the PR is open,
-  not a draft, still at the row's head, mergeable and `clean` (`unstable` goes on to the
-  check read so the refusal can name the check); every check run on the head completed as
-  success, neutral or skipped (check runs, not the combined status, which can read
-  "pending" forever with zero statuses; zero runs is refused); and GitHub's review rule:
-  each reviewer's latest APPROVED / CHANGES_REQUESTED / DISMISSED review is their verdict,
-  my own reviews don't count, and it needs an approval on this head and no changes
-  requested.
+- **The pre-flight is the gate.** Verify the proxy login, open non-draft PR, full head,
+  clean mergeability and all current check runs. The snapshot's CI checks must each have
+  succeeded on this head. A required workflow must still be active with the same successful
+  run and attempt. Refuse missing or truncated evidence. Require a current-head approval
+  and no change requests. Only a row explicitly labelled Merge unreviewed may proceed
+  without a verdict, and only if nobody is requested and no verdict was recorded.
 - **Quirks:** every call sends a `User-Agent` (without one GitHub answers 403 "Request
   forbidden by administrative rules"); merging an already-merged PR answers 200, so the
   pre-flight stops on `merged: true` before any PUT; a lost PUT may still have merged, so the
   app re-reads the PR before saying anything.
 
 **Before turning it on for a group**, check: can the proxy's account see the repo? Does the
-repo allow squash merges (the PUT hard-codes squash)? Does it have branch protection? On a
-private repo on GitHub's free plan there is none, so the pre-flight is the only gate: never
-loosen it expecting GitHub to catch something.
+repo allow squash merges (the PUT hard-codes squash)? Keep these checks in place regardless
+of the repository's branch protection.
+
+**Activity** uses the configured GitHub proxy for a read-only GraphQL query on demand.
+It checks the viewer against the group login and falls back to labelled sweep excerpts
+when the proxy is missing, mismatched or unavailable. It cannot reply, resolve or merge.
 
 **Testing it:** stub `lucidos.proxy` with scripted GitHub replies and assert on the request
 log: no refusal or cancel may send a PUT, and the happy path sends exactly one. Never test

@@ -1,7 +1,7 @@
 id = "pulls"
-version = "0.6.0"
+version = "0.7.0"
 name = "Pulls"
-description = "Every pull request that's on you, in one place: what's blocking your own PRs (conflicts, comments, red CI, re-requests) and what's waiting for your review, with a read-only multi-agent review already prepped for each PR you're asked to review. Buttons resolve conflicts, ask a coding agent about a PR, quiz you on it and open it in your browser. Setup asks for your GitHub login and the repos to watch, and offers the cron schedules for the PR watch and the status and queue sweeps on your own cadence. Includes the Pulls Home widget."
+description = "Pulls shows one next action or wait for each pull request. Read approval comments and Activity, see which checks passed on the current commit and prepare reviews on demand or automatically. Setup asks for your GitHub login and repos and offers the cron schedules for the PR watch and the status and queue sweeps. Includes the Pulls Home widget."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/pulls"
 engine = ">=0.52.1"
 categories = ["developer-tools", "productivity"]
@@ -11,11 +11,17 @@ setup = """
 **Every run starts with "Check the engine resolves" below.**
 
 **Already running Pulls?** After that check, if `artifacts/review-cockpit/config.json` exists and
-`python3 data/scripts/pulls/pulls_config.py` passes, and the three schedules in step 3 exist (or the user
+`python3 data/scripts/pulls/pulls_config.py` passes, and the chosen schedules in step 3 exist (or the user
 declined them in an earlier run, per the `PluginSetupCompleted` record), nothing needs redoing: tell the user
 what changed in one line, run step 4's skill check and step 6's proof, and stop. If only some of it is there,
 say what is in place and do only the rest. Never ask again for what the config already answers, and keep every
-key already in it when you write it.
+key already in it when you write it. Keep existing schedules, paused states, opted-out schedules and prep choices.
+An absent PR watch is intentional for manual prep. Never enable automatic prep to complete setup.
+
+- **Updating to 0.7:** no config migration. Refresh to replace older snapshots with full-head check evidence.
+  Custom job names can be listed in `ci_checks`. A required Actions workflow can be specified in
+  `ci_workflow`. Both are optional. Leave them unset unless the user supplies or confirms the mapping.
+  No extra permission is needed to view saved Activity excerpts.
 
 - **Updating from 0.1.x:** the plugin used to ship only the Home widget. It now ships the Pulls app
   (`review-cockpit`), its rails and their knowhow. If this workspace already had a hand-made Pulls app or
@@ -34,7 +40,7 @@ explain the rails if the user asks how something works. All Pulls state lives un
 
 - These exist in `data/`: `scripts/pulls/pulls_config.py`,
   `scripts/pulls/harness/review-prep.js` (reference only), `triggers/review-prep-work-prs/scripts/detect.py`,
-  `.../queue.py`, `.../mine.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
+  `.../queue.py`, `.../mine.py`, `.../steps.py`, `.../workflow.py`, `triggers/resolve-pr-conflicts/scripts/run.py`.
 - In `lucidos triggers list`, the nine Pulls triggers that ship with this plugin are live, and exactly one
   trigger answers each of `ReviewPrepRequested`, `OwnPrPrepRequested`, `ReviewPrepManualRequested`,
   `PrStatusRefreshRequested`, `PrOpenRequested`, `PrConflictResolutionRequested`,
@@ -69,9 +75,10 @@ Then make sure a Lucidos GitHub credential reaches the API: `lucidos credentials
 scripts can only receive a credential under that name), with base URLs `https://api.github.com` and
 `https://github.com` (the second covers clones). When every group uses the credential's account, set
 `github.credential` to `github` in the config; otherwise leave it unset and the scripts use `gh` alone. If the
-user wants Merge inside Pulls, also make sure `data/config/apis.json` has a proxy for `https://api.github.com`
+user wants live Activity or Merge inside Pulls, also make sure `data/config/apis.json` has a proxy for `https://api.github.com`
 authenticating with that credential (reuse one that exists), check it with `lucidos proxy <name> /user` (its
-`login` must be the user's), and record its name as `github.proxy`.
+`login` must be the user's), and record its name as `github.proxy`. Live Activity only reads GitHub
+through that proxy. Do not enable Merge for Activity. Use saved excerpts when no matching proxy exists.
 
 ## 2. Repos to watch
 
@@ -83,8 +90,12 @@ Ask which repos to watch, as `owner/repo`. For each:
 - **Conflict style:** read the clone's tracked `.claude/settings.json`. If it denies `Bash(git push --force*)`
   or `Bash(git push -f*)`, set `"conflict_style": "merge"`; otherwise leave the default, `rebase`.
 
-Group the repos by owner and login, one group per tab. Use the defaults (`discovery: "search"`, `prep: true`) and
-offer, briefly and only once, the opt-ins the schema describes: `any_repo` (show review requests from the owner's
+Group the repos by owner and login, one group per tab. For new groups offer manual prep (`prep: "manual"`,
+Prep and Re-prep in the drawer), automatic prep (`prep: true`, including own-PR prep on status refresh),
+or no prep (`prep: false`). Keep discovery at `search` unless list mode is needed. For custom CI, ask which
+check names and, optionally, which required GitHub Actions workflow filename to use. For the latter, explain
+that the existing GitHub identity needs read access to Actions. Never guess workflow names or widen grants.
+Also offer, briefly and only once, the opt-ins the schema describes: `any_repo` (show review requests from the owner's
 other repos, read-only), `auto_resolve_conflicts` per repo, `in_app_merge` (needs `github.proxy`; the merge is a
 squash), `shipped_lane`, `app_tagged`, teammates' logins for `team.reviewers`, and a browser app and profile
 for Open PR (default: the system browser). Then write `artifacts/review-cockpit/config.json` with
@@ -96,7 +107,8 @@ for Open PR (default: the system browser). Then write `artifacts/review-cockpit/
 A plugin can't ship a cron, so these are workspace triggers you create, each a script run, pointing at the
 shipped scripts. Offer them together with the cadence the rails were built around, and let the user change it
 (they're six-field crons, seconds first, in the user's timezone). For each, first look in
-`lucidos triggers list` for a cron already running that script and reuse it.
+`lucidos triggers list` for a cron already running that script and reuse it. Offer the PR watch only if at least one
+group uses automatic prep. Manual groups still need status and queue sweeps for scheduled updates.
 
 | Name | Script | Suggested schedule |
 |---|---|---|
@@ -144,8 +156,7 @@ wait for `MyPrStatusSnapshotted` and `ReviewQueueSnapshotted` (a minute or two),
 `identities_failed` / `rails_failed`. A name in either is an identity or network problem: fix it with the user
 before finishing.
 
-Finally, open the Pulls app (`navigate_ui` to `review-cockpit`) and tell the user: their own PRs sit in Mine and
-others' in Reviews, one tab per group; findings appear on a review card once the PR watch has queued it and
-the ~40-minute review has run (Prep on a card queues one now); the setup notice in the app means the config is
-missing or unreadable. Offer to pin the Pulls widget (`pulls-glance`) to Home.
+Finally, open Pulls (`review-cockpit`). Show To do, Waiting on GitHub and Not on you. A title opens the
+drawer. Prep and Re-prep are there on eligible reviews. Read feedback opens Activity. Offer to pin
+the Pulls widget (`pulls-glance`) to Home.
 """
