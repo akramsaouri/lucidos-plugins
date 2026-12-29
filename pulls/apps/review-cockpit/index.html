@@ -5691,9 +5691,9 @@ function trimmedHtml(body) {
 const ACTIVITY_QUERY = `query($owner: String!, $name: String!, $n: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $n) {
-    reviews(first: 100) { totalCount nodes { author { login } state body url submittedAt } }
-    comments(first: 100) { totalCount nodes { author { login } body url createdAt } }
-    reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated path line originalLine
+    reviews(last: 100) { totalCount nodes { author { login } state body url submittedAt } }
+    comments(last: 100) { totalCount nodes { author { login } body url createdAt } }
+    reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated path line originalLine
       comments(first: 100) { totalCount nodes { author { login } body url createdAt } } } }
   } } }`;
 
@@ -5925,7 +5925,7 @@ function activityBodyHtml(st) {
       ? 'The last sweep saved no comments on this PR.' : 'Nobody has said anything on this PR yet.'}</p>`;
   }
   return `${note}<ol class="act-list">${items.map(actItemHtml).join('')}</ol>${
-    more ? '<p class="act-note">Long conversation: this shows the first 100 of each kind. The rest is on GitHub.</p>' : ''}`;
+    more ? '<p class="act-note">Long conversation: this shows the latest 100 of each kind. Older ones are on GitHub.</p>' : ''}`;
 }
 
 /* Bumped on every open, so a slow read for a sheet that was closed, or
@@ -6160,8 +6160,9 @@ function addressedHtml(d, p) {
  * rail, the skill posts its own replies, so what is left for me is the
  * hand-offs (questions the code can't settle: screenshots, product calls, P1s
  * it would have declined), a capped or failed round, and a push nobody was
- * re-asked about. Those never hide behind the tap: they stay on the row, in
- * yellow. */
+ * re-asked about. Those never hide behind the tap: the row turns yellow, names
+ * a capped or failed outcome, badges the hand-offs, and spells out a failed
+ * re-ask, the one alert with no badge of its own. */
 function roundOf(p) {
   const key = resolveKey(p);
   if (ADDRESSING.get(key)) return null;
@@ -6216,6 +6217,10 @@ function addressReviewHtml(p, d = roundOf(p)) {
   const handled = handledOf(p);
   if (!d && !handled.length) return '';
   const alerts = roundAlerts(d);
+  /* The other alerts repeat the sheet word for word and the row already says
+   * them (outcome, "N for you"), so only a failed re-ask gets a line here. */
+  const r = d && reaskOf(d);
+  const reask = r?.ok === false ? alerts[alerts.length - 1] : '';
   const o = d && roundOutcome(d);
   /* "Round 1/3" here: the sheet's title says "Review round", and the
    * shorter label keeps the outcome on one line at phone width. */
@@ -6230,10 +6235,8 @@ function addressReviewHtml(p, d = roundOf(p)) {
       ${alerts.length ? oi('alert') : oi('check')}<span class="round-text">${esc(text)}</span>${
       handled.length ? `<span class="act-count">${handled.length}${d ? ' handled' : ''}</span>` : ''}${
       hand ? `<span class="act-count act-count-warn">${hand} for you</span>` : ''}${CHEV}</button>
+    ${reask ? `<ul class="round-alerts"><li>${oi('alert')}<span>${reask}</span></li></ul>` : ''}
   </div>`;
-  /* The alert lines used to sit under the button too. They repeated the
-   * sheet word for word (summary, "Left for you", capped note), so the row
-   * now carries only the warn icon, outcome and "N for you" badge. */
 }
 
 /* The sheet: what is left for me first, then the round, then the handled

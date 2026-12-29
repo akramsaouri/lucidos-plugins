@@ -389,8 +389,7 @@ def registered_path(name):
 
 def missing_token_msg(login, gh_config_dir=None, credential=None):
     """What to print when gh_env returns None. Names the account, not the dir."""
-    where = (f"the {credential} credential ({credential_env(credential)}) or " if credential else "")
-    return (f"no GitHub token for {login}: checked {where}gh in "
+    return (f"no GitHub token for {login}: checked gh in "
             f"{gh_config_dir or DEFAULT_GH_CONFIG_DIR}. Is that account still logged in? "
             f"Check `gh auth status`, or re-run the Pulls setup")
 
