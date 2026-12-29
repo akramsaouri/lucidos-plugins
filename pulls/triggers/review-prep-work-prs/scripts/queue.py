@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Snapshot the PRs that are ON ME TO REVIEW right now, across every configured identity.
 
 THE HOLE THIS FILLS. The cockpit's "On me to review" lane was built by globbing

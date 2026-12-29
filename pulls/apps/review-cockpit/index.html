@@ -129,28 +129,11 @@
           .foot-head):hover { background: none; } }
       .linkish:focus-visible { outline: 0.125rem solid transparent; box-shadow: var(--focus-ring); }
 
-      /* A small secondary button: the shared .action-btn-secondary look at
-         .action-btn's size, for the drawer strip and the findings toolbar. */
-      .btn-inline { display: inline-flex; align-items: center; gap: 0.375rem;
-                    padding: 0.25rem 0.625rem; border: 1px solid var(--border-color);
-                    border-radius: var(--radius-sm); background-color: transparent;
-                    color: var(--text-primary); cursor: pointer; user-select: none;
-                    font: inherit; font-feature-settings: inherit;
-                    font-size: var(--font-size-xs); font-weight: 500; line-height: 1.4;
-                    white-space: nowrap; text-decoration: none; }
-      @media (hover: hover) {
-        .btn-inline:hover { background-color: var(--bg-hover); border-color: var(--text-muted);
-                            text-decoration: none; }
-      }
-      .btn-inline:focus-visible { outline: 0.125rem solid transparent; box-shadow: var(--focus-ring); }
-      /* A disabled inline control takes no clicks, so it recedes rather than
-         inviting one. */
-      .btn-inline:disabled { color: var(--text-muted); cursor: default; }
-      @media (hover: hover) {
-        .btn-inline:disabled:hover { background-color: transparent; border-color: var(--border-color); }
-      }
+      /* Icon before label on the shared .action-btn. A link drawn as a
+         button keeps its label clean: the SDK underlines a:hover. */
       .btn-ic { display: inline-flex; align-items: center; gap: 0.375rem; }
       .btn-ic .oi, .btn-ic .btn-ico { width: 0.75rem; height: 0.75rem; }
+      a.btn-ic { text-decoration: none; }
       .btn-n { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
       /* `display: inline-block` is load-bearing: on a bare inline span `width`,
@@ -464,9 +447,9 @@
       .brief-open { color: var(--text-primary); }
       .brief-open .brief-mark { color: var(--warning-color, var(--text-muted)); }
 
-      /* The action strip. Every drawer has one, and it is the fixed place "take
-         me to GitHub" lives — the right-hand end. On a card with rare actions the
-         ⋯ menu sits after it, as the very last control. */
+      /* The action strip on the pages and the agents' progress lines. Where it
+         carries "take me to GitHub", that lives at the right-hand end. (The
+         home drawer's own action row is .drawer-acts, a .button-group.) */
       .card-act { display: flex; flex-wrap: wrap; align-items: center;
                   gap: var(--space-md); margin-top: var(--space-md);
                   font-size: var(--font-size-xs); color: var(--text-muted); }
@@ -526,14 +509,7 @@
       .fb-who { color: var(--text-primary); font-weight: 500; }
       .fb-where { color: var(--text-muted); overflow-wrap: anywhere; }
       .fb-text { flex: 1 1 100%; color: var(--text-secondary); overflow-wrap: anywhere; }
-      .fb-link, .fb-done a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-      @media (hover: hover) { :is(.fb-link, .fb-done a):hover { text-decoration: underline; } }
       .fb-more { margin: var(--space-xs) 0 0; color: var(--text-muted); }
-      .fb-done { margin-top: var(--space-sm); font-size: var(--font-size-sm); color: var(--text-muted); }
-      .fb-done-head { display: flex; align-items: center; gap: var(--space-xs); margin: 0; }
-      .fb-done-head .oi, .fb-done-head svg { width: 0.875rem; height: 0.875rem; color: var(--text-muted); }
-      .fb-done-list { margin: 0.125rem 0 0; padding-left: calc(0.875rem + var(--space-xs)); list-style: none;
-                      overflow-wrap: anywhere; }
       .thr { margin-top: var(--space-sm); }
       .thr-head { display: flex; align-items: center; gap: var(--space-sm);
                   background: none; border: 0; padding: var(--space-xs) 0; margin: 0;
@@ -968,9 +944,7 @@
       .act-who { font-weight: 600; color: var(--text-primary); }
       .act-you-tag { font-weight: 600; color: var(--accent); }
       .act-when time { font-variant-numeric: tabular-nums; }
-      .act-gh-one { margin-left: auto; padding: 0 var(--space-xs); color: var(--text-muted);
-                    text-decoration: none; border-radius: var(--radius-sm); }
-      @media (hover: hover) { .act-gh-one:hover { color: var(--accent); } }
+      .act-gh-one { margin-left: auto; }
       .act-text { margin-top: var(--space-xs); overflow-wrap: anywhere; }
       .act-text > :first-child { margin-top: 0; }
       .act-text > :last-child { margin-bottom: 0; }
@@ -1007,6 +981,55 @@
         .act-foot { padding: var(--space-md) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom)); }
         .act-foot .action-btn { flex: 1; justify-content: center; }
       }
+
+      /* THE REVIEW ROUND ROW (addressReviewHtml): the shared secondary button
+         opening the round sheet, and under it, in yellow, whatever needs me.
+         The label truncates rather than pushing the pills off a narrow row. */
+      .round-row { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start;
+                   gap: var(--space-xs); margin-top: var(--space-sm); min-width: 0; }
+      .round-open { max-width: 100%; min-width: 0; justify-content: flex-start; white-space: nowrap; }
+      .round-open .round-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .round-open .act-count { flex: none; margin-left: 0; }
+      .round-warn > .oi { color: var(--accent-yellow); }
+      .round-alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.125rem; min-width: 0;
+                      font-size: var(--font-size-xs); color: var(--accent-yellow); }
+      .round-alerts li { display: flex; align-items: baseline; gap: var(--space-xs); overflow-wrap: anywhere; }
+      .round-alerts .oi { flex: none; width: 0.75rem; height: 0.75rem; transform: translateY(0.125rem); }
+
+      /* THE ROUND SHEET (openRound): the Activity sheet's scaffold, three
+         sections split by hairlines; short lines, muted metadata. */
+      .rs-sec + .rs-sec { margin-top: var(--space-md); padding-top: var(--space-md);
+                          border-top: 1px solid var(--border-color); }
+      .rs-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm);
+              margin: 0 0 var(--space-sm); font-size: var(--font-size-xs); font-weight: 600;
+              color: var(--text-secondary); }
+      .rs-h .oi { flex: none; width: 0.875rem; height: 0.875rem; color: var(--text-muted); }
+      .rs-h .act-count { margin-left: 0; }
+      .rs-when { margin-left: auto; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+      .rs-left { padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm);
+                 border-left: 0.125rem solid var(--accent-yellow);
+                 background: color-mix(in srgb, var(--accent-yellow) 8%, transparent); }
+      .rs-left .rs-h, .rs-left .rs-h .oi { color: var(--accent-yellow); }
+      .rs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+      .rs-hand { gap: var(--space-xs); }
+      .rs-hand li, .rs-line { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+      .rs-hand li { padding-left: var(--space-md); text-indent: calc(-1 * var(--space-md)); }
+      .rs-hand li::before { content: '•'; display: inline-block; width: var(--space-md); text-indent: 0;
+                            color: var(--accent-yellow); }
+      .rs-sum { margin: 0 0 var(--space-sm); line-height: 1.5; overflow-wrap: anywhere; }
+      .rs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-xs) var(--space-md);
+                  margin: 0; font-size: var(--font-size-xs); }
+      .rs-facts > div { display: contents; }
+      .rs-facts dt { color: var(--text-muted); }
+      .rs-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+      .rs-facts .strand { display: inline; }
+      .rs-item { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: 0.125rem 0;
+                 font-size: var(--font-size-xs); color: var(--text-muted); }
+      .rs-item + .rs-item { border-top: 1px solid var(--border-color); }
+      .rs-item .who-face { flex: none; width: 1.125rem; height: 1.125rem; border-radius: 50%; }
+      .rs-item .act-who { flex: none; }
+      .rs-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rs-item .label { flex: none; }
 
       /* A wide landscape phone still has side insets. The guide has no
          fixed footer, so its last line needs its own bottom clearance. */
@@ -1148,7 +1171,7 @@
       .pr-sha { font-size: var(--font-size-xs); color: var(--text-secondary); }
       .pr-labels { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
       .pr-labels .lbl { white-space: normal; }
-      .pr-meta .go-gh { margin-left: auto; font-size: var(--font-size-xs); white-space: nowrap; }
+      .pr-meta .go-gh { margin-left: auto; }
 
       /* A LANE'S TONE IS ITS STATE, drawn the way the board draws a band's:
          the box's left stripe and a faint wash on its header bar, and the
@@ -1199,8 +1222,8 @@
                font-weight: 500; color: var(--text-muted); cursor: pointer; text-align: left;
                border-radius: var(--radius-sm); }
       /* The first crumb is the way home (the only one — no back swipe, by
-         the call made 2026-09-28), so it is a real button: the .btn-inline
-         outline with a back chevron, compact on screen. On a touch screen
+         the call made 2026-09-28), so it is a real button: the secondary
+         button's outline with a back chevron, compact on screen. On a touch screen
          its target is still 2.75rem square (§12). */
       .crumbs > button.crumb:first-child {
                display: inline-flex; align-items: center; gap: 0.25rem; box-sizing: border-box;
@@ -1247,7 +1270,7 @@
       .cmt-loc { font-family: var(--font-mono); color: var(--text-primary); overflow-wrap: anywhere; }
       .cmt-kind { font-weight: 600; color: var(--text-secondary); }
       .cmt-kind.k-review_body { color: var(--accent-yellow); }
-      .cmt-gh { margin-left: auto; white-space: nowrap; }
+      .cmt-gh { margin-left: auto; }
       .cmt-msg { padding: var(--space-md) var(--space-lg); }
       .cmt-msg + .cmt-msg { border-top: 1px solid var(--border-color); }
       .cmt-who { margin-bottom: var(--space-xs); font-size: var(--font-size-xs); font-weight: 600;
@@ -1286,7 +1309,7 @@
          exception to "none" — it slows rather than stopping, because it is
          the only thing saying "working". */
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-      :root:not([data-motion="reduce"]) :is(.row, :is(a, button).badge, .btn-inline, .pick, .linkish,
+      :root:not([data-motion="reduce"]) :is(.row, :is(a, button).badge, .pick, .linkish,
           .crumb, .thr-head, .dupes-head, .foot-head, .band-title, .band-head,
           .lrow) {
         transition: background-color var(--duration-fast), border-color var(--duration-fast),
@@ -1345,15 +1368,14 @@
         .degraded { padding: var(--space-md); }
         .degraded .action-btn { flex: 1 1 100%; }
         .cmt-top, .cmt-msg { padding-left: var(--space-md); padding-right: var(--space-md); }
-        .cmt-gh { margin-left: 0; flex: 1 1 100%; }
         /* Count on its own line, the buttons sharing the next. */
         .runbar .grow { flex: 1 1 100%; }
         .crumb-right { margin-left: 0; flex: 1 1 100%; }
         .detail-eyebrow .go-gh { margin-left: 0; }
-        /* The PR header: a smaller title, and "open on GitHub" on a line of
-           its own at the left, under the thumb rather than the host's chrome. */
+        /* The PR header: a smaller title, and the GitHub mark flowing on
+           with the meta, never pushed into the host's corner chrome. */
         .pr-title { font-size: var(--font-size-xl); }
-        .pr-meta .go-gh { flex-basis: 100%; margin-left: 0; }
+        .pr-meta .go-gh { margin-left: 0; }
         .pr-meta .sub-branch { max-width: 100%; }
         .chk, .story-finding, .story-diagram, .lrow, .lane-reasons,
         .prpage .foot-head, .prpage .foot-body > .markdown-content {
@@ -1397,15 +1419,15 @@
          so rounding never lands it a pixel under the floor). The shared
          .action-btn and the badges are also drawn a little taller. */
       @media (pointer: coarse) {
-        .action-btn, :is(a, button).badge, .btn-inline { min-height: 2rem; }
+        .action-btn, :is(a, button).badge { min-height: 2rem; }
         /* Read brief holds the action slot like a button does, so it takes a
            button's height there — its target then stays clear of the next
            row's title. */
         .row-acc .linkish, .row-sig .linkish { display: inline-flex; align-items: center; min-height: 2rem; }
         .action-btn { padding-left: var(--space-md); padding-right: var(--space-md); }
         .pick { width: 1.25rem; height: 1.25rem; }
-        :is(.action-btn, .btn-inline, .badge, .linkish, .row-title, .band-toggle, .crumb,
-            .thr-head, .dupes-head, .foot-head, .pick) { position: relative; }
+        :is(.action-btn, .badge, .linkish, .row-title, .band-toggle, .crumb,
+            .thr-head, .dupes-head, .foot-head, .pick, .gh-link) { position: relative; }
         /* Every selector in the list is ONE class, on purpose: `:is()` takes
            the specificity of its heaviest argument, and a two-class entry here
            would outrank the single-class overrides that follow.
@@ -1413,8 +1435,8 @@
            `z-index: 1` lifts every target over plain content, so the meta line
            under a title never eats the lower half of the title's target; where
            two targets overlap, the later control in the markup wins. */
-        :is(.action-btn, .btn-inline, .badge, .linkish, .row-title, .band-toggle, .crumb,
-            .thr-head, .dupes-head, .foot-head, .pick)::after {
+        :is(.action-btn, .badge, .linkish, .row-title, .band-toggle, .crumb,
+            .thr-head, .dupes-head, .foot-head, .pick, .gh-link)::after {
           content: ''; position: absolute; z-index: 1;
           top: min(0rem, calc(50% - 1.4375rem)); bottom: min(0rem, calc(50% - 1.4375rem));
           left: min(0rem, calc(50% - 1.4375rem)); right: min(0rem, calc(50% - 1.4375rem)); }
@@ -1443,12 +1465,17 @@
       .home-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-xs);
                    margin-top: var(--space-xs); font-size: var(--font-size-sm);
                    color: var(--text-secondary); }
+      @media (pointer: coarse) {
+        /* Allow for the host's right-edge gesture guard beyond the safe area. */
+        .home-line { margin-right: max(0rem, calc(1.25rem + env(safe-area-inset-right) -
+                                                max(var(--pad-x), env(safe-area-inset-right)))); }
+      }
       .home-count { font-weight: 600; color: var(--text-primary); }
-      .home-line .fresh { font-size: var(--font-size-sm); }
-      .home-icons { display: inline-flex; align-items: center; gap: var(--space-xs);
-                    margin-left: var(--space-sm); }
-      .home-icons .icon-btn { min-width: 2rem; min-height: 2rem; justify-content: center; }
-      .home-icons .icon-btn .oi { width: 1rem; height: 1rem; }
+      .home-refresh { display: inline-flex; align-items: center; gap: var(--space-xs);
+                      max-width: 100%; margin-left: auto; }
+      .home-refresh .fresh { font-size: var(--font-size-sm); text-align: right; }
+      .home-line .icon-btn { min-width: 2rem; min-height: 2rem; justify-content: center; }
+      .home-line .icon-btn .oi { width: 1rem; height: 1rem; }
       .ws-pills { margin-top: var(--space-md); }
       .ws-pills .pill-bar-btn .ctr { margin-left: 0.25rem; line-height: 1rem; }
       .ws-pills .pill-bar-btn.active .ctr { color: inherit; }
@@ -1472,11 +1499,8 @@
       .home-notice-many li + li { margin-top: var(--space-xs); }
 
       .home-sec { margin-top: var(--space-lg); }
-      .home-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
       .home-h { display: flex; align-items: center; gap: var(--space-sm); margin: 0 0 var(--space-sm);
                 font-size: var(--font-size-md); font-weight: 600; color: var(--text-primary); }
-      .home-sec-head .home-h { margin-bottom: 0; }
-      .home-check { margin-left: auto; display: inline-flex; align-items: center; gap: 0.375rem; }
       .home-note { margin: var(--space-xs) 0 var(--space-sm); font-size: var(--font-size-xs);
                    line-height: 1.5; color: var(--text-muted); }
       .home-sub { display: flex; align-items: baseline; gap: var(--space-xs);
@@ -1503,8 +1527,11 @@
       /* THE ROW. Phone: icon | title (2 lines) on top, signals | step under.
          Desktop: one line, title ellipsised. */
       .home .hrows { container-type: inline-size; border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow: hidden; }
-      .home .hrow { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto;
-                    grid-template-areas: "ic title title" "ic sig slot";
+      /* The GitHub icon has a track of its own, the icon button's width, so
+         the title keeps everything left of it and the step spans under it. */
+      .home .hrow { display: grid;
+                    grid-template-columns: 1rem minmax(0, 1fr) auto calc(var(--icon-size-sm) + 0.5rem);
+                    grid-template-areas: "ic title title gh" "ic sig slot slot";
                     column-gap: var(--space-md); row-gap: var(--space-xs); align-items: center;
                     padding: var(--space-sm) var(--space-md); }
       .home .hrow > .row-ic { grid-area: ic; align-self: start; padding-top: 0.1875rem; }
@@ -1517,11 +1544,23 @@
       .home .hrow-sig { grid-area: sig; display: flex; flex-wrap: wrap; align-items: center; min-width: 0;
                         column-gap: var(--space-sm); font-size: var(--font-size-xs); color: var(--text-muted); line-height: 1.5; }
       .home .hrow-slot { grid-area: slot; justify-self: end; display: flex; align-items: center; }
+      .home .hrow-gh { grid-area: gh; justify-self: end; align-self: start; }
       .home .hrow > .row-drawer { grid-column: 1 / -1; }
       .home .hs { display: inline-flex; align-items: center; gap: 0.1875rem; }
       .home .hs .oi { width: 0.75rem; height: 0.75rem; }
       .home .hs-ok .oi { color: var(--accent-green); }
       .home .hs-warn { color: var(--accent-yellow); }
+      .act-count {
+        display: inline-block; min-width: 1.5em; margin-left: 0.35em; padding: 0 0.4em;
+        border-radius: 999px; font-size: 0.8em; font-weight: 600; line-height: 1.5;
+        text-align: center; font-variant-numeric: tabular-nums;
+        color: var(--accent-color, var(--text-color));
+        background: color-mix(in srgb, var(--accent-color, var(--text-muted)) 18%, transparent);
+      }
+      .act-count-warn {
+        color: var(--accent-yellow);
+        background: color-mix(in srgb, var(--accent-yellow) 20%, transparent);
+      }
       .home .hs-bad { color: var(--accent-red); }
       .home .hs .who-face { width: 0.875rem; height: 0.875rem; margin-right: 0.1875rem; vertical-align: -0.125rem; }
       .home .hs .prep { font-size: var(--font-size-xs); }
@@ -1540,18 +1579,27 @@
         .home .hrow { row-gap: 0.875rem; }
         .home .hrow-title, .home .slot-btn { min-height: 2.25rem; }
         .home .hrow-title { align-items: center; }
+        .home .hrow-gh { align-self: center; }
         .home .hrow > .row-ic { padding-top: 0.625rem; }
       }
       @container (width < 16rem) {
-        .home .hrow { grid-template-areas: "ic title title" ". sig sig" ". slot slot"; }
+        .home .hrow { grid-template-areas: "ic title title gh" ". sig sig sig" ". slot slot slot"; }
       }
       .home .row-drawer { min-width: 0; margin: var(--space-sm) calc(-1 * var(--space-md)) calc(-1 * var(--space-sm));
                           padding: var(--space-md); overflow-wrap: anywhere; }
-      .home .drawer-acts { flex-wrap: wrap; }
+      /* The action row: shared .button-group and .action-btn-secondary as
+         shipped; only the spacing and the prep note's type are ours. */
+      .home .drawer-acts { margin-top: var(--space-md); }
+      .home .prep-note { min-width: 0; font-size: var(--font-size-xs); color: var(--text-muted); }
+      .home .drawer-acts.prep-lane { align-items: center; padding-top: var(--space-md);
+                                     border-top: 1px solid var(--border-color); }
       @container (min-width: 46rem) {
-        .home .hrow { grid-template-columns: 1rem minmax(14rem, 1fr) minmax(0, auto) auto;
-                      grid-template-areas: "ic title sig slot"; row-gap: 0; }
+        .home .drawer-acts { justify-content: flex-end; }
+        .home .drawer-acts.prep-lane { justify-content: flex-start; }
+        .home .hrow { grid-template-columns: 1rem minmax(14rem, 1fr) minmax(0, auto) auto auto;
+                      grid-template-areas: "ic title sig gh slot"; row-gap: 0; }
         .home .hrow > .row-ic { align-self: center; padding-top: 0; }
+        .home .hrow-gh { align-self: center; }
         .home .hrow-title .row-name { display: block; text-overflow: ellipsis; white-space: nowrap; }
         .home .hrow-sig { justify-content: flex-end; }
         .home .hrow-slot { min-width: 7.5rem; justify-content: flex-end; }
@@ -2115,6 +2163,10 @@ async function loadAddressing() {
     const live = new Map();
     for (const e of started) {
       const k = key(e);
+      /* The /address-review rail's Finished carries no thread_id; its Started
+       * does, and the round sheet links the session from it. */
+      const fin = done.get(k);
+      if (fin && !fin.thread_id && e.payload?.thread_id) fin.thread_id = e.payload.thread_id;
       if (done.has(k) || live.has(k)) continue;
       const age = (Date.now() - new Date(e.created).getTime()) / 60000;
       if (age > 90) continue;
@@ -2299,8 +2351,8 @@ function strandHtml(s) {
     return `<span class="strand ok">
       <strong>${name}</strong> is behind by ${s.behind} — every local commit is
       upstream, so a reset loses nothing.${note}
-      <button type="button" class="btn-inline" data-strand-copy="${esc(s.command)}"
-        data-tooltip="Copy the reset command">Copy reset command</button>
+      <button type="button" class="${BTN2}" data-strand-copy="${esc(s.command)}"
+        data-tooltip="Copy the reset command">${ICON_COPY}<span>Copy reset command</span></button>
     </span>`;
   }
   if (s.verdict === 'unique') {
@@ -2460,13 +2512,19 @@ async function requestAddress(p) {
  *   checks    every check run on that head completed as success, neutral or
  *             skipped, with positive success on each CI check in the snapshot.
  *             A configured workflow also needs the same successful run and attempt.
+ *             With `require_ci: false` (config, or the group's) no run at all
+ *             passes and the workflow proof is skipped; a failed or running
+ *             run still refuses.
  *   reviews   GitHub's own rule: each reviewer's latest APPROVED,
  *             CHANGES_REQUESTED or DISMISSED review is their verdict, COMMENTED
  *             changes nothing, and my own reviews don't count. It needs one
  *             approval ON this head and no changes requested.
  * Then a confirm built from that fresh data, then the merge — pinned to the
  * head SHA the pre-flight read, so a push in between is a 409 and not a merge
- * of commits nobody checked. Pulls requests squash and never deletes a branch.
+ * of commits nobody checked. The merge method is the repo's `merge_method`,
+ * else the group's, else squash (mergeMethodFor); the pre-flight reads the
+ * repo and refuses a method it doesn't allow or an account that can't push.
+ * Pulls never deletes a branch.
  *
  * THREE QUIRKS the code exists for:
  *   · GitHub answers 403 "Request forbidden by administrative rules" to a
@@ -2503,6 +2561,31 @@ const MERGE_STATE_WHY = {
   unknown: () => "GitHub couldn't tell whether it merges cleanly; try again in a moment",
 };
 
+/* The three ways GitHub merges a PR: the repo setting that allows each, the
+ * words GitHub's own button uses, and what the confirm says lands on the base. */
+const MERGE_METHODS = {
+  squash: { allow: 'allow_squash_merge', label: 'Squash and merge', done: 'Squash-merged',
+    how: (sha7, into) => `${sha7} lands on ${into} as one commit.` },
+  rebase: { allow: 'allow_rebase_merge', label: 'Rebase and merge', done: 'Rebase-merged',
+    how: (sha7, into) => `Each commit up to ${sha7} is replayed onto ${into}; no merge commit.` },
+  merge: { allow: 'allow_merge_commit', label: 'Create a merge commit', done: 'Merged',
+    how: (sha7, into) => `${sha7} and its commits join ${into} through a merge commit.` },
+};
+
+/* A repo's `merge_method`, else its group's, else squash. A value that isn't
+ * one of the three comes back as-is, so the pre-flight can refuse it by name
+ * rather than quietly merging some other way. */
+function mergeMethodFor(p, ws = wsMeta(workspaceOf(p))) {
+  return listedRepo(p, ws)?.merge_method ?? ws.mergeMethod ?? 'squash';
+}
+
+/* The tooltip's words for the configured method; an unknown one says Merge and
+ * is refused by name when tapped. */
+function mergeMethodLabel(p) {
+  const method = mergeMethodFor(p);
+  return Object.hasOwn(MERGE_METHODS, method) ? MERGE_METHODS[method].label : 'Merge';
+}
+
 /* A refusal: the words for the toast, how loud, and whether the board's
  * reading is now out of date. */
 class MergeStop extends Error {
@@ -2532,10 +2615,10 @@ function ghSaid(res) {
   return String(res.body?.message || `HTTP ${res.status}`).replace(/\.\s*$/, '');
 }
 
-async function ghRead(ws, path) {
+async function ghRead(ws, path, what = 'the PR') {
   const res = await ghCall(ws, path);
   if (res.status < 200 || res.status >= 300) {
-    throw new MergeStop(`Not merged — couldn't read the PR from GitHub: ${ghSaid(res)}.`, { tone: 'error' });
+    throw new MergeStop(`Not merged — couldn't read ${what} from GitHub: ${ghSaid(res)}.`, { tone: 'error' });
   }
   return res.body;
 }
@@ -2555,6 +2638,9 @@ function canMergeHere(p, ws = wsMeta(workspaceOf(p))) {
   const repo = listedRepo(p, ws);
   if (!ws.inAppMerge || !repo || (repo.ci_workflow || null) !== (p.ci_workflow || null)
       || (nextForMine(p).step === 'merge_unreviewed' && ws.hasReviewers !== false)) return false;
+  // With require_ci off the snapshot needn't name passing CI checks; the
+  // pre-flight still refuses any failed or running check run.
+  if (ws.requireCi === false) return true;
   const required = repo.ci_checks ?? [];
   return Array.isArray(required) && Array.isArray(p.ci_checks) && p.ci_checks.length > 0
     && (required.length ? required.every(name => p.ci_checks.includes(name))
@@ -2572,12 +2658,26 @@ async function mergePreflight(p, ws) {
   if (!ws.who || account?.login?.toLowerCase() !== ws.who.toLowerCase()) {
     throw new MergeStop('Not merged — the proxy is signed in to a different GitHub account.');
   }
+  const method = mergeMethodFor(p, ws);
+  const how = Object.hasOwn(MERGE_METHODS, method) ? MERGE_METHODS[method] : null;
+  if (!how) {
+    throw new MergeStop(`Not merged — merge_method "${method}" for ${p.repo} in Pulls settings isn't squash, rebase or merge.`);
+  }
+  /* The repo's own settings, read live. A missing field is not a yes: GitHub
+   * leaves these out for an account it won't tell, and that is refused too. */
+  const repo = await ghRead(ws, base, p.repo);
+  if (repo?.permissions?.push !== true) {
+    throw new MergeStop(`Not merged — ${account.login} can't push to ${p.repo}.`);
+  }
+  if (repo[how.allow] !== true) {
+    throw new MergeStop(`Not merged — ${p.repo} doesn't allow "${how.label}"; set merge_method to one it allows.`);
+  }
   const readPr = () => ghRead(ws, `${base}/pulls/${p.number}`);
   const vet = pr => {
     if (pr.merged) throw new MergeStop('Already merged', { tone: 'info', refresh: true, merged: true });
     if (pr.state !== 'open') throw new MergeStop(`Not merged — #${p.number} is closed.`, { refresh: true });
     if (pr.draft) throw new MergeStop(`Not merged — #${p.number} is a draft.`, { refresh: true });
-    if (!mergeVerified(p) || pr.head?.sha !== fullHead(p)) {
+    if (!mergeVerified(p, ws.requireCi !== false) || pr.head?.sha !== fullHead(p)) {
       throw new MergeStop(`Not merged — new commits landed on #${p.number} since the board was last updated; refreshing.`,
         { refresh: true });
     }
@@ -2604,8 +2704,11 @@ async function mergePreflight(p, ws) {
     throw new MergeStop(`Not merged — ${why}.`);
   }
   const sha = pr.head.sha;
+  const requireCi = ws.requireCi !== false;
 
-  if (p.ci_workflow) {
+  /* With require_ci off a missing run is no blocker, so the workflow proof is
+   * skipped; a failed or running job still shows up in the check-run read. */
+  if (p.ci_workflow && requireCi) {
     const proof = p.workflow;
     const route = `${base}/actions/workflows/${proof.workflow_id}`;
     const workflow = await ghRead(ws, route);
@@ -2628,8 +2731,8 @@ async function mergePreflight(p, ws) {
   const runs = ck.check_runs || [];
   /* No run at all is not a pass: the one CI job may simply not have
    * registered yet, and with no protection behind this, "nothing failed"
-   * would merge untested code. */
-  if (!runs.length) throw new MergeStop('Not merged — no checks have reported on this commit yet.');
+   * would merge untested code. Unless require_ci is off: then it is the point. */
+  if (!runs.length && requireCi) throw new MergeStop('Not merged — no checks have reported on this commit yet.');
   if (ck.total_count !== runs.length) {
     throw new MergeStop('Not merged — this commit has more checks than one read returns; check them on GitHub.');
   }
@@ -2639,8 +2742,8 @@ async function mergePreflight(p, ws) {
   if (running.length) {
     throw new MergeStop(`Not merged — ${nameList(running)} ${running.length === 1 ? 'is' : 'are'} still running.`);
   }
-  if (runs.some(r => r.head_sha !== sha)
-      || !p.ci_checks.every(name => runs.some(r => r.name === name && r.conclusion === 'success'))) {
+  if (runs.some(r => r.head_sha !== sha) || (requireCi
+      && !p.ci_checks.every(name => runs.some(r => r.name === name && r.conclusion === 'success')))) {
     throw new MergeStop('Not merged — the verified CI checks have not passed on this head.');
   }
   if (unstable) throw new MergeStop(`Not merged — ${MERGE_STATE_WHY.unstable()}.`);
@@ -2680,10 +2783,11 @@ async function mergePreflight(p, ws) {
       : 'Not merged — nobody has approved it yet.');
   }
 
-  const checks = runs.length === 1
-    ? `${runs[0].name} ${runs[0].conclusion === 'success' ? 'passed' : runs[0].conclusion}`
-    : `${runs.length} checks passed`;
-  return { pr, sha, into, approvers: onHead, unreviewed, checks };
+  const checks = !runs.length ? 'no checks ran'
+    : runs.length === 1
+      ? `${runs[0].name} ${runs[0].conclusion === 'success' ? 'passed' : runs[0].conclusion}`
+      : `${runs.length} checks passed`;
+  return { pr, sha, into, approvers: onHead, unreviewed, checks, method };
 }
 
 /* The board's reading is out of date: ask the sweep again, the same event the
@@ -2698,7 +2802,7 @@ async function requestMerge(p) {
   const ws = wsMeta(workspaceOf(p));
   const key = resolveKey(p);
   /* The second tap of a double tap lands here, while the first is in flight. */
-  if (!canMergeHere(p, ws) || MERGING.has(key) || !mergeVerified(p)
+  if (!canMergeHere(p, ws) || MERGING.has(key) || !mergeVerified(p, ws.requireCi !== false)
       || !['merge', 'merge_unreviewed', 'feedback'].includes(nextForMine(p).step)) return;
   const phase = ph => {
     if (ph) MERGING.set(key, { phase: ph, at: Date.now() }); else MERGING.delete(key);
@@ -2710,24 +2814,26 @@ async function requestMerge(p) {
     lucidos.ui.toast(message, tone, { key: 'merge' });
     if (refresh) requestStatusRefresh(`Re-read PR status after a merge of ${p.repo}#${p.number} was refused`);
   };
-  const merged = async (pr, sha, mergeSha) => {
+  const merged = async (pr, sha, mergeSha, method) => {
     phase('merged');
     lucidos.ui.toast(`Merged #${p.number}`, 'success', { key: 'merge' });
     try {
       await lucidos.events.emit('PrMergedFromPulls', {
-        summary: `Squash-merged ${p.repo}#${p.number} into ${pr.base?.ref || 'main'} from Pulls`,
+        summary: `${MERGE_METHODS[method].done} ${p.repo}#${p.number} into ${pr.base?.ref || 'main'} from Pulls`,
         repo: p.repo, pr: p.number, title: pr.title, head_sha: sha, merge_sha: mergeSha || null,
+        merge_method: method,
       });
     } catch (err) { /* the merge happened; the record is what failed */ }
     requestStatusRefresh(`Re-read PR status after ${p.repo}#${p.number} was merged from Pulls`);
   };
 
   // Settings can change while the board or the confirmation dialog is open.
-  const stillAllowed = async () => {
+  const stillAllowed = async (method = mergeMethodFor(p, ws)) => {
     await loadConfig();
     const current = wsMeta(workspaceOf(p));
     return current.id === ws.id && current.inAppMerge?.proxy === ws.inAppMerge.proxy
-      && canMergeHere(p, current);
+      && current.requireCi === ws.requireCi
+      && canMergeHere(p, current) && mergeMethodFor(p, current) === method;
   };
   const changed = () => refuse('Not merged — Pulls settings changed. Refresh Pulls.', 'warning', true);
   phase('checking');
@@ -2749,42 +2855,46 @@ async function requestMerge(p) {
     if (err instanceof MergeStop) return refuse(err.message, err.tone, err.refresh);
     return refuse("Couldn't reach GitHub — not merged", 'error');
   }
-  const { pr, sha, into, approvers, unreviewed, checks } = pre;
+  const { pr, sha, into, approvers, unreviewed, checks, method } = pre;
+  const how = MERGE_METHODS[method];
 
   const ok = await lucidos.ui.confirm({
     title: unreviewed && !approvers.length
-      ? `Merge ${p.repo}#${p.number} into ${into} without review?`
-      : `Merge ${p.repo}#${p.number} into ${into}?`,
-    message: `${pr.title}\n\nSquash-merges ${sha.slice(0, 7)} into ${into} as one commit. `
+      ? `${how.label} ${p.repo}#${p.number} into ${into} without review?`
+      : `${how.label} ${p.repo}#${p.number} into ${into}?`,
+    message: `${pr.title}\n\n${how.label}: ${how.how(sha.slice(0, 7), into)} `
       + (approvers.length
         ? `Approved by ${approvers.join(', ')} on this commit · ${checks}.`
         : `No reviewers — merging without review · ${checks}.`),
-    okLabel: 'Merge',
+    okLabel: how.label,
   });
   if (!ok) return phase(null);
 
-  if (!await stillAllowed()) return changed();
+  if (!await stillAllowed(method)) return changed();
   phase('merging');
+  /* Squash and merge commits get a title that matches the commits already on
+   * main and no commit_message, so the repo's default body applies. A rebase
+   * writes no commit of its own, so it sends neither. */
+  const body = { merge_method: method, sha };
+  if (method !== 'rebase') body.commit_title = `${pr.title} (#${p.number})`;
   let res;
   try {
     res = await ghCall(ws, `/repos/${p.repo}/pulls/${p.number}/merge`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      /* The title matches the squash commits already on main; no
-       * commit_message, so the repo's default body applies. */
-      body: JSON.stringify({ merge_method: 'squash', sha, commit_title: `${pr.title} (#${p.number})` }),
+      body: JSON.stringify(body),
     });
   } catch (err) {
     /* The answer was lost, not necessarily the merge. Ask GitHub. */
     let after = null;
     try { after = (await ghCall(ws, `/repos/${p.repo}/pulls/${p.number}`)).body; } catch (e) { after = null; }
-    if (after?.merged) return merged(pr, sha, after.merge_commit_sha);
+    if (after?.merged) return merged(pr, sha, after.merge_commit_sha, method);
     /* Still open. The sweep is asked again anyway, in case the lost PUT lands
      * after this read. */
     if (after?.state === 'open') return refuse("Couldn't reach GitHub — not merged", 'error', true);
     return refuse("Couldn't reach GitHub to confirm the merge — refreshing to find out", 'error', true);
   }
-  if (res.status === 200 && res.body?.merged) return merged(pr, sha, res.body.sha);
+  if (res.status === 200 && res.body?.merged) return merged(pr, sha, res.body.sha, method);
   if (res.status === 409) {
     return refuse('Not merged — the branch moved between the check and the merge; refreshing.', 'warning', true);
   }
@@ -2862,6 +2972,89 @@ async function requestPrep(q, row) {
   } catch (err) {
     lucidos.ui.toast('Failed to reach the prep rail', 'error', { key: 'prep' });
   }
+}
+
+/* Own PR prep produces the skill panels and has its own request lifecycle. */
+const PENDING_OWN_PREP = new Map();
+let OWN_PREPPING = [];
+
+function ownPrepKey(p) {
+  return `${p.identity?.toLowerCase()}:${p.repo.toLowerCase()}#${p.number}`;
+}
+
+async function loadOwnPrepping() {
+  try {
+    const events = await lucidos.events.query({ event_type: 'OwnPrPrepRequested', limit: 200 });
+    OWN_PREPPING = events.filter(e => Date.now() - Date.parse(e.created) < PREP_TTL_MIN * 60000);
+  } catch (err) {
+    // Keep the last known requests until their normal retry window expires.
+  }
+}
+
+function ownPrepControl(p) {
+  if (p.draft || !p.identity || !/^[0-9a-f]{7}$/.test(p.sha7 || '')
+      || !listens('ReviewPrepManualRequested') || !listens('OwnPrPrepRequested')) return null;
+  const full = p.repo.toLowerCase();
+  const repos = WORKSPACES.filter(w => w.rail && w.who.toLowerCase() === p.identity.toLowerCase())
+    .flatMap(w => w.repos.filter(r => r.full.toLowerCase() === full));
+  if (repos.length !== 1) return null;
+  const repo = repos[0];
+  const slug = (repo.slug || repo.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  const h = headFrom({ slug, number: p.number, repo: p.repo,
+    seen: [{ sha7: p.sha7, sha: p.head_sha, t: Date.parse(MINE?.generated_at || '') || 0 }] });
+  if (!h) return null;
+
+  const key = ownPrepKey(p);
+  const busy = PENDING_OWN_PREP.has(key) || OWN_PREPPING.some(e => {
+    const r = e.payload || {};
+    const at = Date.parse(e.created);
+    const sameHead = h.sha.length === 40 && r.head_sha ? r.head_sha === h.sha : r.sha === h.sha7;
+    if (Date.now() - at >= PREP_TTL_MIN * 60000 || r.repo_slug !== slug || r.pr !== p.number
+        || `${r.org}/${r.repo}`.toLowerCase() !== full || r.login?.toLowerCase() !== p.identity.toLowerCase()
+        || (!sameHead && r.clicked_sha7 !== h.sha7)) return false;
+    const done = PREP_SKILLS.get(`${slug}-${p.number}-${r.sha}`);
+    return !(done?.own_pr && done.head_sha === r.head_sha && Date.parse(done.at) > at);
+  });
+  return { key, h, busy, redo: !!SKILL_INDEX.get(h.base)?.has('lanes') };
+}
+
+async function requestOwnPrep(p, control) {
+  const { key, h, redo } = control;
+  const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join('-');
+  PENDING_OWN_PREP.set(key, requestId);
+  let sent = false;
+  try {
+    const ok = await lucidos.ui.confirm({
+      title: `${redo ? 'Re-prep' : 'Prep'} ${shortRepo(p.repo)}#${p.number}?`,
+      message: 'Run lanes prep against the current GitHub head to build the PR panels.',
+      okLabel: redo ? 'Re-prep' : 'Prep',
+    });
+    if (!ok) return;
+    await lucidos.events.emit('ReviewPrepManualRequested', {
+      summary: `Prep my PR ${p.repo}#${p.number} from Pulls`,
+      own_pr: true, login: p.identity, repo: p.repo, pr: p.number,
+      sha7: h.sha7, head_sha: h.sha.length === 40 ? h.sha : undefined,
+      force: redo, request_id: requestId,
+    });
+    sent = true;
+    setTimeout(async () => {
+      if (PENDING_OWN_PREP.get(key) !== requestId) return;
+      await loadOwnPrepping();
+      if (PENDING_OWN_PREP.get(key) === requestId) PENDING_OWN_PREP.delete(key);
+      render();
+    }, 120000);
+  } catch (err) {
+    lucidos.ui.toast('Failed to reach own PR prep', 'error', { key: 'own-prep' });
+  } finally {
+    if (!sent && PENDING_OWN_PREP.get(key) === requestId) PENDING_OWN_PREP.delete(key);
+    render();
+  }
+}
+
+function clearOwnPrepRequest(p) {
+  if (!p.request_id || !p.full_repo) return;
+  const key = ownPrepKey({ repo: p.full_repo, number: p.pr, identity: p.login });
+  if (PENDING_OWN_PREP.get(key) === p.request_id) PENDING_OWN_PREP.delete(key);
 }
 
 /* ---------- manual refresh ----------
@@ -3107,6 +3300,14 @@ function headCi(row) {
     ? 'passed' : 'none';
 }
 
+/* Whether the head's CI lets it merge. A config with `require_ci: false` stamps
+ * the row with it, and then no CI result is no blocker; a failed or running
+ * run still is. */
+function ciClear(row, requireCi = row.require_ci !== false) {
+  const ci = headCi(row);
+  return ci === 'passed' || (!requireCi && ci === 'none');
+}
+
 function stepAgeDays(row, now) {
   const t = Date.parse(row.updated_at || row.pushed_at || row.created_at || '');
   return Number.isFinite(t) ? (now - t) / 86400000 : 0;
@@ -3125,6 +3326,8 @@ function stepForMine(row, now = Date.now()) {
   if (row.draft) return st('draft', 'still being written');
   const m = normMergeable(row.mergeable);
   const ci = headCi(row);
+  const ciOk = ciClear(row);
+  const passed = ci === 'passed' ? ', CI passed' : '';
   if (m === 'CONFLICTING') return st('conflicts', `conflicts with ${row.base_ref || 'base'}`);
   if (ci === 'failed') return st('ci', 'CI failed on the head');
   const threads = row.unresolved_threads || (row.threads || []).length;
@@ -3141,12 +3344,12 @@ function stepForMine(row, now = Date.now()) {
     const fb = row.feedback_unhandled || 0;
     if (fb) return st('feedback', `approved with ${plural(fb, 'unanswered comment')}, read before merging`);
     if (ci === 'running') return st('checks', 'approved, CI still running', 'ci');
-    if (m === 'MERGEABLE' && ci === 'passed') return st('merge', 'approved, GitHub says mergeable, CI passed');
+    if (m === 'MERGEABLE' && ciOk) return st('merge', `approved, GitHub says mergeable${passed}`);
     if (m === 'MERGEABLE' && workflowBound(row)
         && ['disabled_manually', 'disabled_inactivity'].includes(row.workflow.state)) {
       return st('ci_off', 'Approved · GitHub CI off', 'github');
     }
-    return st('verify', `approved, but ${verifyWhy(m, ci)}`, 'github');
+    return st('verify', `approved, but ${verifyWhy(m, ciOk ? 'passed' : ci)}`, 'github');
   }
   const waiting = row.waiting_on || [];
   if (waiting.length) {
@@ -3158,10 +3361,10 @@ function stepForMine(row, now = Date.now()) {
   const unreviewed = !(row.approvals || []).length && !d;
   if (unreviewed && row.has_reviewers === false) {
     if (ci === 'running') return st('checks', 'CI still running', 'ci');
-    if (m === 'MERGEABLE' && ci === 'passed') {
-      return st('merge_unreviewed', 'nobody asked for review; mergeable, CI passed');
+    if (m === 'MERGEABLE' && ciOk) {
+      return st('merge_unreviewed', `nobody asked for review; mergeable${passed}`);
     }
-    return st('verify', verifyWhy(m, ci), 'github');
+    return st('verify', verifyWhy(m, ciOk ? 'passed' : ci), 'github');
   }
   return st('request', 'nobody has been asked to review');
 }
@@ -3182,8 +3385,8 @@ function stepForReview(q, now = Date.now()) {
   const seen = !!q.my_review || /earlier head/i.test(q.requested_via || '');
   return seen ? st('rereview', 'you reviewed an earlier head') : st('review', 'review requested');
 }
-function mergeVerified(p) {
-  return normMergeable(p.mergeable) === 'MERGEABLE' && headCi(p) === 'passed';
+function mergeVerified(p, requireCi = p.require_ci !== false) {
+  return normMergeable(p.mergeable) === 'MERGEABLE' && ciClear(p, requireCi);
 }
 
 /* Even a stored Merge must have supporting evidence in the same row. */
@@ -3197,6 +3400,11 @@ function nextForMine(p, now) {
 /* STEPS:END */
 
 function normaliseMineRow(p) {
+  /* The live config outranks the sweep's stamp, so flipping require_ci back
+   * on takes effect without waiting for the next sweep. A row outside every
+   * group keeps the sweep's stamp. */
+  const requireCi = wsMeta(workspaceOf(p)).requireCi;
+  if (typeof requireCi === 'boolean') p.require_ci = requireCi;
   p.mergeable = normMergeable(p.mergeable);
   p.ci = p.ci == null ? null : String(p.ci).trim().toUpperCase();
   p.next = nextForMine(p);
@@ -3535,6 +3743,10 @@ function buildWorkspace(g, cfg) {
     ghConfigDir: g.gh_config_dir || cfg.github?.gh_config_dir || '~/.config/gh',
     hasReviewers: !Array.isArray(cfg.team?.reviewers ?? []) || !!cfg.team?.reviewers?.length,
     inAppMerge: g.in_app_merge === true && proxy ? { proxy } : null,
+    mergeMethod: g.merge_method ?? null,
+    /* The group's `require_ci`, else the top-level one, else true. Only a
+     * literal false turns the CI gate off. */
+    requireCi: (typeof g.require_ci === 'boolean' ? g.require_ci : cfg.require_ci) !== false,
     ghProxy: proxy,
     shippedLane: !!g.shipped_lane,
     appTagged: !!g.app_tagged,
@@ -3795,7 +4007,7 @@ function restoreHome(pos) {
 root.addEventListener('click', ev => {
   if (view.page !== 'today') return;
   const row = ev.target.closest('.hrow');
-  const control = ['[data-comments]', '[data-activity]']
+  const control = ['[data-comments]', '[data-activity]', '[data-round]']
     .find(sel => ev.target.closest(sel)) || '.hrow-title';
   activeHome = row ? homePosition(`.hrow[data-row="${CSS.escape(row.dataset.row)}"] ${control}`)
     : ev.target.closest('#toshipped') ? homePosition('#toshipped') : null;
@@ -4029,6 +4241,7 @@ function wireCrumbs(scope) {
  * class, so one element carries both "this is a PR" and "this is its state".
  * `aria-hidden` everywhere: each sits beside words that say the same thing. */
 const OI = {
+  github: 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z',
   pr: 'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z',
   draft: 'M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z',
   merge: 'M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z',
@@ -4086,6 +4299,62 @@ const ICON_ASK = glyph(
 /* A bare tick, no box. The box is the button's own border, which changes color
  * when picked — drawing a second square inside it would read as two controls. */
 const ICON_CHECK = glyph('<path d="M5 12.5l4.2 4.2L19 7"/>');
+
+/* The drawer's action row, one stroked set so the row reads as one family:
+ * a pulse for the conversation so far, stacked sheets for the pr-* panels, a
+ * spark for a first prep and turning arrows for a redo, and the git, list and
+ * file shapes for merge, findings and the since-review diff. */
+const ICON_ACTIVITY = glyph('<path d="M3 12h4l3-7 4 14 3-7h4"/>');
+const ICON_PANELS = glyph('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>');
+const ICON_PREP = glyph('<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/>');
+const ICON_REPREP = glyph('<path d="M20 11a8 8 0 0 0-14.5-4.6"/><path d="M5 3v4h4"/>'
+  + '<path d="M4 13a8 8 0 0 0 14.5 4.6"/><path d="M19 21v-4h-4"/>');
+const ICON_MERGE = glyph('<circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="17" r="2.5"/>'
+  + '<path d="M6 7.5V21"/><path d="M6 9a8 8 0 0 0 9.5 8"/>');
+const ICON_FINDINGS = glyph('<path d="m3.5 6 1.8 1.8L8.5 4.5"/><path d="m3.5 13 1.8 1.8 3.2-3.3"/>'
+  + '<path d="M12 6h8.5"/><path d="M12 13h8.5"/><path d="M12 19.5h8.5"/>');
+const ICON_DIFF = glyph('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/>'
+  + '<path d="M14 3v5h5"/><path d="M12 10v5"/><path d="M9.5 12.5h5"/><path d="M9.5 17.5h5"/>');
+const ICON_ADDRESS = glyph('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.4-3.4a6 6 0 0 1-7.9 7.9'
+  + 'l-6.3 6.3a2.1 2.1 0 0 1-3-3l6.3-6.3a6 6 0 0 1 7.9-7.9Z"/>');
+/* The same family for every other secondary button in the app: the bubble
+ * with lines is reading threads (Ask's bare bubble is talking to an agent),
+ * the arrows are any redo, the plane is anything that sends. */
+const ICON_THREAD = glyph('<path d="M20 15.2a2 2 0 0 1-2 2H8.6L5 20.4V6.8a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2z"/>'
+  + '<path d="M9 9h7"/><path d="M9 12.5h4.5"/>');
+const ICON_REDO = ICON_REPREP;
+const ICON_COPY = glyph('<rect x="8.5" y="8.5" width="12" height="12" rx="2"/>'
+  + '<path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>');
+const ICON_X = glyph('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>');
+const ICON_SEND = glyph('<path d="M21 3 10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5 21 3Z"/>');
+const ICON_FILTER = glyph('<path d="M3.5 5h17l-6.5 8v6l-4 2v-8L3.5 5Z"/>');
+const ICON_NOTE = glyph('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>');
+const ICON_DIAGRAM = glyph('<rect x="3" y="3.5" width="7" height="5" rx="1"/><rect x="14" y="3.5" width="7" height="5" rx="1"/>'
+  + '<rect x="8.5" y="15.5" width="7" height="5" rx="1"/><path d="M6.5 8.5v3h11v-3"/><path d="M12 11.5v4"/>');
+const storyToggleHtml = open => `${ICON_DIAGRAM}<span>${open ? 'Hide the diagram' : 'Show as a diagram'}</span>`;
+const ICON_LINK = glyph('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/>'
+  + '<path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>');
+
+/* The app's secondary button: the shared .action-btn-secondary as shipped,
+ * with .btn-ic laying out the icon before the label. */
+const BTN2 = 'action-btn action-btn-secondary btn-ic';
+
+/* GitHub, everywhere it is linked: the octicon mark on a real <a href>, so the
+ * host's opener (wireGitHubLinks), modifier and middle clicks, and the phone's
+ * hand-off to the GitHub app all keep working. `ghIconHtml` is the bare mark
+ * for a header or a meta line; `ghBtnHtml` is the mark plus "GitHub" on a
+ * secondary button, for a strip of buttons or a sheet's foot. Both carry the
+ * full sentence as their accessible name. `pr` feeds the opener's toast. */
+function ghLinkAttrs(url, pr, label) {
+  return `href="${esc(url)}" target="${LINK_TARGET}" rel="noopener"${pr ? openAttrs(pr) : ''}
+    aria-label="${esc(label)}" data-tooltip="${esc(label)}"`;
+}
+function ghIconHtml(url, pr, { cls = '', label = 'Open on GitHub' } = {}) {
+  return url ? `<a class="icon-btn gh-link${cls ? ` ${cls}` : ''}" ${ghLinkAttrs(url, pr, label)}>${oi('github')}</a>` : '';
+}
+function ghBtnHtml(url, pr, { cls = '', label = 'Open on GitHub' } = {}) {
+  return url ? `<a class="${BTN2}${cls ? ` ${cls}` : ''}" ${ghLinkAttrs(url, pr, label)}>${oi('github')}<span>GitHub</span></a>` : '';
+}
 
 
 /* ---------- the board: three bands and a reading rail ----------
@@ -4264,11 +4533,10 @@ function todayHtml() {
       <h1>Pulls</h1>
       <div class="home-line">
         <span class="home-count">${homeCountHtml(b.todo.length, trusted)}</span>
-        <span class="sub-dot" aria-hidden="true">·</span>
-        ${freshnessHtml()}
-        <span class="home-icons">
-          <button type="button" class="icon-btn" id="qtoggle" aria-label="Search pull requests"
-            aria-expanded="${showSearch}" data-tooltip="Search">${oi('search')}</button>
+        <button type="button" class="icon-btn" id="qtoggle" aria-label="Search pull requests"
+          aria-expanded="${showSearch}" data-tooltip="Search">${oi('search')}</button>
+        <span class="home-refresh">
+          ${freshnessHtml()}
           <button type="button" class="icon-btn" id="refresh" ${refreshing ? 'disabled' : ''}
             aria-label="${refreshing ? 'Checking GitHub' : 'Refresh PR status from GitHub'}"
             data-tooltip="Re-read PR status from GitHub. Does not re-run code review.">${
@@ -4283,7 +4551,7 @@ function todayHtml() {
       <label class="search">${oi('search')}<input type="search" id="q" class="filter-input"
         value="${esc(QUERY)}" placeholder="Search pull requests"
         aria-label="Search pull requests"></label>
-      ${QUERY ? `<button type="button" class="btn-inline" id="qclear">Clear</button>` : ''}
+      ${QUERY ? `<button type="button" class="${BTN2}" id="qclear">${ICON_X}<span>Clear</span></button>` : ''}
     </div>` : ''}
 
     ${homeNoticeHtml(fail)}
@@ -4353,27 +4621,22 @@ function nextUpHtml(b) {
 /* ---------- Waiting on GitHub ----------
  *
  * Approved PRs whose head GitHub hasn't verified: mergeability UNKNOWN, or no CI
- * result. Merge appears in To do only once BOTH are confirmed. The shared
- * uncertainty is said once here; each row says its own CI result. One button
- * re-reads status (the normal refresh: there is no per-head recheck). */
+ * result. Merge appears in To do only once BOTH are confirmed (CI only where
+ * `require_ci` is on). The shared uncertainty is said once here; each row says
+ * its own gap. */
 function githubHtml(rows) {
   if (!rows.length) return '';
   const approved = rows.every(r => decisionOf(r.pr) === 'APPROVED');
   const noMerge = rows.every(r => normMergeable(r.pr.mergeable) !== 'MERGEABLE');
-  const noCi = rows.every(r => headCi(r.pr) !== 'passed');
-  const what = noMerge && noCi ? 'mergeability or a passing CI run'
+  const noCi = rows.every(r => !ciClear(r.pr));
+  const what = !rows.some(r => !ciClear(r.pr)) ? (rows.length === 1 ? 'it is mergeable' : 'they are mergeable')
+    : noMerge && noCi ? 'mergeability or a passing CI run'
     : noMerge ? 'they are mergeable'
       : noCi ? 'a passing CI run'
         : 'mergeability or a passing CI run';
   const n = rows.length;
   return `<section class="home-sec home-github" aria-labelledby="gh-h">
-    <div class="home-sec-head">
-      <h2 class="home-h" id="gh-h">Waiting on GitHub <span class="ctr">${n}</span></h2>
-      <button type="button" class="action-btn action-btn-secondary home-check" id="checkstatus"
-        ${refreshing ? 'disabled' : ''}
-        data-tooltip="Re-read these heads' mergeability and CI from GitHub">${
-          refreshing ? '<span class="mini-spinner" aria-hidden="true"></span>Checking…' : 'Check status'}</button>
-    </div>
+    <h2 class="home-h" id="gh-h">Waiting on GitHub <span class="ctr">${n}</span></h2>
     <p class="home-note">${approved ? (n === 1 ? 'Approved, but ' : `All ${n} are approved, but `) : ''}GitHub
       hasn't confirmed ${esc(what)} for ${n === 1 ? 'this head' : 'these heads'}. Merge shows
       up in To do once it has.</p>
@@ -4448,10 +4711,25 @@ function homeRowHtml(row) {
       <span class="row-num">#${esc(row.number)}</span>
     </button>
     <span class="hrow-sig">${homeSigHtml(row)}</span>
+    ${rowGitHubHtml(row)}
     <span class="hrow-slot">${stepSlotHtml(row)}</span>
     ${open ? `<div class="row-drawer" id="${did}">${homeDrawerHtml(row)}</div>`
       : `<div id="${did}" hidden></div>`}
   </div>`;
+}
+
+/* The PR's own page. A row's url, else one built from owner/name and number. */
+function rowPrUrl(row) {
+  return row.url || (/^[\w.-]+\/[\w.-]+$/.test(row.repo) && Number(row.number) > 0
+    ? `https://github.com/${row.repo}/pull/${row.number}` : '');
+}
+
+/* GitHub, as an icon in the row header: always one tap away, open or shut. On
+ * a phone it ends the title line, so the signals line keeps its width; on a
+ * wide row it sits just ahead of the step, which keeps the right edge. It is
+ * outside the title, so it never toggles the drawer. */
+function rowGitHubHtml(row) {
+  return ghIconHtml(rowPrUrl(row), row.pr, { cls: 'hrow-gh' });
 }
 
 /* The signals line, fixed order, each only when non-empty: verdict, unresolved
@@ -4480,7 +4758,7 @@ function homeSigHtml(row) {
     const ci = headCi(p);
     if (ci === 'failed') bits.push(`<span class="hs hs-bad">${oi('x')}CI</span>`);
     else if (ci === 'running' && row.step !== 'checks') bits.push('<span class="hs">CI running</span>');
-    else if (ci === 'none' && row.step !== 'draft' && row.band !== 'github' && row.step !== 'ci_off') {
+    else if (ci === 'none' && !ciClear(p) && row.step !== 'draft' && row.band !== 'github' && row.step !== 'ci_off') {
       bits.push('<span class="hs">CI unverified</span>');
     }
   } else {
@@ -4527,6 +4805,9 @@ function stepSlotHtml(row) {
     return `<span class="slot-wait"${tip && tip !== sentence(s.label) ? ` data-tooltip="${esc(tip)}"` : ''}>${esc(s.label)}</span>`;
   }
   if (s.kind === 'go') {
+    /* An unprepped review's Review ↗ only opened GitHub, which the row's
+     * GitHub icon already does. The in-app Review (findings) stays. */
+    if (row.kind === 'review' && (row.step === 'review' || row.step === 'rereview')) return '';
     return `<a class="action-btn action-btn-secondary slot-btn" href="${esc(s.href)}" target="${LINK_TARGET}"
       rel="noopener"${openAttrs(row.pr)} data-tooltip="${esc(s.tip || row.why || '')}"
       aria-label="${esc(`${s.label} on GitHub, #${row.number}`)}">${esc(s.label)} ↗</a>`;
@@ -4537,8 +4818,7 @@ function stepSlotHtml(row) {
 
 /* The step's action for this row: {kind, label, href | attrs, tip, confirm}. */
 function stepAction(row) {
-  const url = row.url || (/^[\w.-]+\/[\w.-]+$/.test(row.repo) && Number(row.number) > 0
-    ? `https://github.com/${row.repo}/pull/${row.number}` : '');
+  const url = rowPrUrl(row);
   const go = (label, suffix = '', tip = '') => url
     ? { kind: 'go', label, href: suffix ? `${url}/${suffix}` : url, tip }
     : { kind: 'wait', label: 'PR link unavailable' };
@@ -4592,7 +4872,7 @@ function stepAction(row) {
       const label = row.step === 'merge' ? 'Merge' : 'Merge unreviewed';
       if (inApp) {
         return { kind: 'do', label, confirm: row.step === 'merge', attrs: `data-merge="${esc(resolveKey(p))}"`,
-          tip: `Squash-merge into ${p.base_ref || 'main'} from here. Checks GitHub first` };
+          tip: `${mergeMethodLabel(p)} into ${p.base_ref || 'main'} from here. Checks GitHub first` };
       }
       return go(label, '', row.why);
     }
@@ -4613,7 +4893,7 @@ function stepAction(row) {
  * the full sentence. */
 function verifyLabel(p) {
   const ci = headCi(p);
-  if (ci === 'passed') return 'Mergeability unknown';
+  if (ciClear(p)) return 'Mergeability unknown';
   if (p.ci_workflow && (!workflowBound(p) || p.workflow.state === 'unknown')) return 'CI status unknown';
   return ci === 'none' ? 'No CI result' : `CI ${ci}`;
 }
@@ -4629,10 +4909,48 @@ function homeDrawerHtml(row) {
   return row.kind === 'mine' ? mineDrawerHtml(row) : reviewDrawerHtml(row);
 }
 
+/* Every drawer action is the shared secondary button with its icon before the
+ * label. An item is {attrs, title, label, icon} (title and label escaped), or
+ * {html} for a link, and may carry `after`: markup that sits right behind its
+ * button in the row, such as the prep note. */
 function drawerActsHtml(items) {
-  const html = items.filter(i => i?.html || i?.attrs).map(i => i.html || `<button type="button" class="btn-inline" ${i.attrs}
-    data-tooltip="${i.title}">${i.label}</button>`).join('');
-  return html ? `<div class="card-act drawer-acts">${html}</div>` : '';
+  const html = items.filter(i => i?.html || i?.attrs).map(i => (i.html || `<button type="button" class="${BTN2}" ${i.attrs}
+    data-tooltip="${i.title}">${i.icon || ''}<span>${i.label}</span></button>`) + (i.after || '')).join('');
+  return html ? `<div class="button-group drawer-acts">${html}</div>` : '';
+}
+
+/* Prep and its note get their own lane under the other actions, so the note
+ * never wraps in between buttons. */
+function prepLaneHtml(item) {
+  const html = drawerActsHtml([item]);
+  return html ? html.replace('class="button-group drawer-acts"', 'class="button-group drawer-acts prep-lane"') : '';
+}
+
+/* When the newest prep ran and at which head: "prepped 2h ago · abc1234", the
+ * exact time in the tooltip, and a stale mark once the PR's head has moved on.
+ * Empty with no prep record. Some records carry only the short sha, so a
+ * shared prefix is never called stale. */
+function prepNoteHtml(id, at, prepSha, headSha) {
+  const hex = s => (/^[0-9a-f]{7,40}$/i.test(s || '') ? s.toLowerCase() : '');
+  const prepped = hex(prepSha), head = hex(headSha);
+  if (!Number.isFinite(at) || !at || !prepped) return '';
+  const stale = head && !head.startsWith(prepped) && !prepped.startsWith(head);
+  return `<span class="prep-note" id="${id}">prepped ${timeHtml(at)} · <code>${esc(prepped.slice(0, 7))}</code>${
+    stale ? ' · <span class="tone-yellow">stale, new commits since</span>' : ''}</span>`;
+}
+
+/* The prep button's item, with the note behind it and wired to it. `last` is
+ * the newest prep record, {at, sha}, or null. */
+function prepItem(row, { attrs, title, label, redo, busy, last, head }) {
+  const id = domId('prep-note', row.id);
+  const note = last ? prepNoteHtml(id, last.at, last.sha, head) : '';
+  return {
+    attrs: `${attrs}${busy ? ' disabled' : ''}${note ? ` aria-describedby="${id}"` : ''}`,
+    title, label,
+    icon: busy ? '<span class="mini-spinner" aria-hidden="true" style="--spinner-color: currentColor"></span>'
+      : redo ? ICON_REPREP : ICON_PREP,
+    after: note,
+  };
 }
 
 function mineDrawerHtml(row) {
@@ -4643,34 +4961,52 @@ function mineDrawerHtml(row) {
    * the action list below carries those. */
   const resolve = RESOLVING.get(key) || STRANDED.get(strandKey(p))
     || (p.state === 'conflict' && p.cross_repo) ? resolveBitsHtml(p) : '';
-  const address = ADDRESSING.get(key) || ADDRESSED.get(key) ? addressBitsHtml(p) : '';
+  /* An /address-review round and the handled comments share one row that opens
+   * the round sheet; the button rail's outcome keeps its strand. */
+  const round = roundOf(p);
+  const address = !round && (ADDRESSING.get(key) || ADDRESSED.get(key)) ? addressBitsHtml(p) : '';
   const s = skillsControl(row);
+  const prep = ownPrepControl(p);
   const addr = addressMenuItem(p);
   /* Merge is the step on Read feedback rows only once it is truly verified. */
   const merge = !row.live && row.step === 'feedback' && mergeVerified(p)
     ? (canMergeHere(p)
-      ? { attrs: `data-merge="${esc(key)}"`, title: esc('Squash-merge from here. Checks GitHub first.'), label: 'Merge' }
-      : { html: `<a class="btn-inline" href="${esc(p.url)}" target="${LINK_TARGET}" rel="noopener"${openAttrs(p)}>Merge on GitHub ↗</a>` })
+      ? { attrs: `data-merge="${esc(key)}"`, title: esc(`${mergeMethodLabel(p)} from here. Checks GitHub first.`), label: 'Merge', icon: ICON_MERGE }
+      : { html: `<a class="${BTN2}" href="${esc(p.url)}" target="${LINK_TARGET}" rel="noopener"${openAttrs(p)}>${
+        ICON_MERGE}<span>Merge on GitHub ↗</span></a>` })
     : null;
-  return `<div class="drawer-meta">
-      <span class="drawer-reason">${esc(sentence(row.why || p.reason || ''))}</span>
-      ${headCi(p) === 'none' && row.step !== 'ci_off'
-        ? '<span>CI unverified</span>' : ''}
-      <span><code>${esc(p.sha7)}</code></span>
-      <span><code>${esc(p.head_ref || '')}</code> → <code>${esc(p.base_ref || '')}</code></span>
-      ${p.approvals?.length ? `<span>✓ ${esc(p.approvals.join(', '))}</span>` : ''}
-    </div>
-    ${threadsHtml(p, row.step !== 'address' || !!row.live)}
-    ${handledFeedbackHtml(p)}
+  /* The newest pr-* pass for this PR, at whatever head it ran. */
+  const pass = prep && PREP_LATEST.get(`${prep.h.slug}-${p.number}`);
+  /* When the reason is just "N unresolved comment threads", the threads row
+   * below says the same thing, so it carries the count and the SHA instead. */
+  const folded = !!(p.threads || []).length && row.step === 'address'
+    && /unresolved comment thread/.test(row.why || '');
+  const metaBits = [
+    folded ? '' : `<span class="drawer-reason">${esc(sentence(row.why || p.reason || ''))}</span>`,
+    headCi(p) === 'none' && !ciClear(p) && row.step !== 'ci_off' ? '<span>CI unverified</span>' : '',
+    folded ? '' : `<span><code>${esc(p.sha7)}</code></span>`,
+    p.approvals?.length ? `<span>✓ ${esc(p.approvals.join(', '))}</span>` : '',
+  ].filter(Boolean).join('\n      ');
+  return `${metaBits ? `<div class="drawer-meta">
+      ${metaBits}
+    </div>` : ''}
+    ${threadsHtml(p, row.step !== 'address' || !!row.live, folded ? p.sha7 : null)}
+    ${addressReviewHtml(p, round)}
     ${resolve || address ? `<div class="card-act">${resolve}${address}</div>` : ''}
     ${drawerActsHtml([
-      { html: openPrHtml(p) },
       merge,
       row.step === 'feedback' && !row.live ? null : activityMenuItem(p),
       addr,
-      discussMenuItem(row.id),
-      s && { attrs: `data-skills="${esc(row.id)}"`, title: s.title, label: s.label },
-    ])}`;
+      discussDrawerItem(row.id),
+      s && { attrs: `data-skills="${esc(row.id)}"`, title: s.title, label: s.label, icon: ICON_PANELS },
+    ])}
+    ${prep ? prepLaneHtml(prepItem(row, {
+        attrs: `data-own-prep="${esc(`${prep.key}@${prep.h.sha}`)}"`,
+        title: 'Build the skill panels for this PR',
+        label: prep.busy ? 'Prepping…' : prep.redo ? 'Re-prep' : 'Prep',
+        redo: prep.redo, busy: prep.busy,
+        last: pass && { at: pass.t, sha: pass.head_sha || pass.sha7 }, head: prep.h.sha,
+      })) : ''}`;
 }
 
 function reviewDrawerHtml(row) {
@@ -4690,13 +5026,17 @@ function reviewDrawerHtml(row) {
   const oldSha = old?.current?.pr?.sha7;
   const oldLabel = oldSha === q.sha7 ? 'unverified head' : 'older head';
   const c = prepControl(src);
-  const prep = c ? {
+  /* The newest saved findings for this PR, at whatever head they were prepped. */
+  const saved = row.entry?.current;
+  const prep = c && prepItem(row, {
     attrs: `data-prep="${esc(c.key)}"`, title: c.title,
-    label: row.prepState === 'stale' ? 'Prep again at this head' : c.label,
-  } : null;
+    label: c.redo ? 'Re-prep' : 'Prep', redo: c.redo,
+    last: saved && { at: Date.parse(saved.run?.generated_at || ''), sha: saved.pr?.head_sha || saved.pr?.sha7 },
+    head: q.head_sha || q.sha7,
+  });
   const since = row.step === 'rereview' && q.my_review?.sha7 && q.url
-    ? { html: `<a class="btn-inline" href="${esc(`${q.url}/files/${q.my_review.sha7}..${q.sha7}`)}"
-        target="${LINK_TARGET}" rel="noopener"${openAttrs(q)}>Changes since your review ↗</a>` } : null;
+    ? { html: `<a class="${BTN2}" href="${esc(`${q.url}/files/${q.my_review.sha7}..${q.sha7}`)}"
+        target="${LINK_TARGET}" rel="noopener"${openAttrs(q)}>${ICON_DIFF}<span>Changes since your review ↗</span></a>` } : null;
   const s = row.current ? null : skillsControl(row);
   return `<div class="drawer-meta">
       <span class="drawer-reason">${esc(sentence(row.why || ''))}</span>
@@ -4708,18 +5048,18 @@ function reviewDrawerHtml(row) {
     </div>
     ${row.live ? `<div class="card-act">${prepBitsHtml(src)}</div>` : ''}
     ${drawerActsHtml([
-      { html: openPrHtml({ ...q, repo: q.repo_name || q.repo }) },
       since,
       old && { attrs: `data-open="findings" data-key="${esc(old.key)}"`,
         title: esc(`Findings prepped for ${oldSha} do not match the full head.`),
-        label: esc(`Findings for ${oldSha} (${oldLabel})`) },
+        label: esc(`Findings for ${oldSha} (${oldLabel})`), icon: ICON_FINDINGS },
       row.current && row.step !== 'review' && row.step !== 'rereview'
-        ? { attrs: `data-open="findings" data-key="${esc(row.current.key)}"`, title: esc('Open the findings for this head'), label: 'Findings' }
+        ? { attrs: `data-open="findings" data-key="${esc(row.current.key)}"`, title: esc('Open the findings for this head'),
+          label: 'Findings', icon: ICON_FINDINGS }
         : null,
-      prep,
-      discussMenuItem(row.id),
-      s && { attrs: `data-skills="${esc(row.id)}"`, title: s.title, label: s.label },
-    ])}`;
+      discussDrawerItem(row.id),
+      s && { attrs: `data-skills="${esc(row.id)}"`, title: s.title, label: s.label, icon: ICON_PANELS },
+    ])}
+    ${prep ? prepLaneHtml(prep) : ''}`;
 }
 
 function sentence(s) {
@@ -4730,14 +5070,14 @@ function sentence(s) {
 /* ---------- the one notice line ----------
  *
  * At most one line above To do. One failure: its sentence and its one button.
- * Several: a count and a Details disclosure listing them. Stale data with
- * nothing failed: when it is from, and Refresh. */
+ * Several: a count and a Details disclosure listing them. A stale data notice
+ * offers Refresh, with the timestamp in the header. */
 function homeNoticeHtml(fails) {
   if (fails.length === 1) {
     const f = fails[0];
     return `<div class="home-notice" role="status">${oi('alert')}<span><strong>${esc(f.head)}.</strong>
-      ${esc(f.body)}</span>${f.cta ? `<button type="button" class="action-btn action-btn-secondary"
-        data-reconnect="${esc(f.cta.who)}">${esc(f.cta.label)}</button>` : ''}</div>`;
+      ${esc(f.body)}</span>${f.cta ? `<button type="button" class="${BTN2}"
+        data-reconnect="${esc(f.cta.who)}">${ICON_LINK}<span>${esc(f.cta.label)}</span></button>` : ''}</div>`;
   }
   if (fails.length > 1) {
     const cta = fails.find(f => f.cta)?.cta;
@@ -4745,16 +5085,14 @@ function homeNoticeHtml(fails) {
       <summary>${oi('alert')}<span><strong>${fails.length} sources didn't answer</strong>, so counts are
         incomplete.</span><span class="linkish">Details</span></summary>
       <ul>${fails.map(f => `<li><strong>${esc(f.head)}.</strong> ${esc(f.body)}</li>`).join('')}</ul>
-      ${cta ? `<button type="button" class="action-btn action-btn-secondary"
-        data-reconnect="${esc(cta.who)}">${esc(cta.label)}</button>` : ''}
+      ${cta ? `<button type="button" class="${BTN2}"
+        data-reconnect="${esc(cta.who)}">${ICON_LINK}<span>${esc(cta.label)}</span></button>` : ''}
     </details>`;
   }
   const ages = [mineAgeMin(), queueAgeMin()].filter(a => a != null);
   if (ages.length && Math.max(...ages) > 180) {
-    const at = [MINE?.generated_at, QUEUE?.generated_at].filter(Boolean).sort()[0];
-    const clock = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `<div class="home-notice" role="status">${oi('alert')}<span>Data is from ${esc(clock)}.</span>
-      <button type="button" class="action-btn action-btn-secondary" id="refresh2" ${refreshing ? 'disabled' : ''}>Refresh</button></div>`;
+    return `<div class="home-notice" role="status">${oi('alert')}<span>Pull request data is out of date.</span>
+      <button type="button" class="${BTN2}" id="refresh2" ${refreshing ? 'disabled' : ''}>${ICON_REDO}<span>Refresh</span></button></div>`;
   }
   return '';
 }
@@ -5008,10 +5346,7 @@ function briefRowHtml(b) {
     <div class="row-sub">${sub.join(SUB_DOT)}</div>
     ${open ? `<div class="row-drawer" id="${bid}">
       ${briefBodyHtml(b)}
-      <div class="card-act">
-        <a class="btn-inline btn-open" href="${esc(b.url)}" target="${LINK_TARGET}"
-           rel="noopener"${openAttrs(b)}>Open on GitHub ↗</a>
-      </div>
+      <div class="card-act">${ghBtnHtml(b.url, b, { cls: 'btn-open' })}</div>
     </div>` : `<div id="${bid}" hidden></div>`}
   </div>`;
 }
@@ -5164,7 +5499,7 @@ function emptyLaneHtml(head, sub, quiet) {
  * verbatim. Not the whole conversation — the artifact truncates bodies anyway,
  * and a card is not a place to re-read a design debate. It's enough to tell a
  * nit from a rearchitecture, which is the decision being made here. */
-function threadsHtml(p, showRead) {
+function threadsHtml(p, showRead, sha7 = null) {
   const ts = p.threads || [];
   if (!ts.length) return '';
   const k = `${p.repo}#${p.number}`;
@@ -5175,7 +5510,8 @@ function threadsHtml(p, showRead) {
       aria-expanded="${open}">
       ${CHEV}
       <span class="thr-n">${ts.length}</span>
-      <span>comment${ts.length === 1 ? '' : 's'} from ${esc(who)}</span>
+      <span>${sha7 ? 'unresolved' : `comment${ts.length === 1 ? '' : 's'}`} from ${esc(who)}${
+        sha7 ? ` · <code>${esc(sha7)}</code>` : ''}</span>
     </button>
     ${open ? `<div class="thr-body">${ts.map(t => `
       <div class="thr-row">
@@ -5186,9 +5522,9 @@ function threadsHtml(p, showRead) {
         <span class="thr-text">${esc(firstBody(t))}</span>
       </div>`).join('')}
       ${showRead ? `<div class="thr-row">
-        <button type="button" class="btn-inline" data-comments="${esc(k)}"
+        <button type="button" class="${BTN2}" data-comments="${esc(k)}"
           data-tooltip="Open the ${ts.length} thread${ts.length === 1 ? '' : 's'} in full — every reply, nothing clipped, without leaving the app.">
-          Read ${ts.length === 1 ? 'it' : 'them'} in full →
+          ${ICON_THREAD}<span>Read ${ts.length === 1 ? 'it' : 'them'} in full →</span>
         </button>
       </div>` : ''}
     </div>` : ''}
@@ -5214,26 +5550,10 @@ function feedbackWhere(f) {
   return 'in their review';
 }
 
-function feedbackLinkHtml(p, f, text) {
-  return `<a class="fb-link" href="${esc(f.url || p.url)}" target="${LINK_TARGET}" rel="noopener"
-    ${openAttrs(p)}>${esc(text)}</a>`;
-}
-
-/* The quiet half: comments that were resolved or answered. One muted line per
- * comment in the drawer — proof the approval's feedback was looked at, not a
- * reason to do anything. */
-function handledFeedbackHtml(p) {
-  const fs = (p?.feedback || []).filter(f => f.handled);
-  if (!fs.length) return '';
-  return `<div class="fb-done">
-    <p class="fb-done-head">${oi('check')}${fs.length === 1 ? 'One comment already handled'
-      : `${fs.length} comments already handled`}</p>
-    <ul class="fb-done-list">${fs.map(f => `
-      <li>${esc(f.author)} ${f.kind === 'inline' ? 'on ' : ''}${esc(feedbackWhere(f))} · ${
-        f.resolved ? 'resolved' : 'you replied'} · ${feedbackLinkHtml(p, f, 'view')}</li>`).join('')}
-    </ul>
-  </div>`;
-}
+/* The quiet half: comments that were resolved or answered. Proof the
+ * approval's feedback was looked at, not a reason to do anything, so it is a
+ * count on the round row (addressReviewHtml) and a list in the round sheet. */
+const handledOf = p => (p?.feedback || []).filter(f => f.handled);
 
 /* One line, not a paragraph. A reviewer's first sentence carries the ask; the
  * rest is usually justification, and a card that renders 600 characters of it
@@ -5323,8 +5643,7 @@ function cmtHtml(t) {
       <span class="cmt-kind k-${esc(t.kind || 'issue')}">${esc(meta.label)}</span>
       ${t.created_at ? `<span>${esc(fmtAge(Math.round(
         (Date.now() - new Date(t.created_at).getTime()) / 60000)))} ago</span>` : ''}
-      ${t.url ? `<a class="linkish cmt-gh" href="${esc(t.url)}" target="${LINK_TARGET}"
-        rel="noopener">reply on GitHub ↗</a>` : ''}
+      ${ghIconHtml(t.url, null, { cls: 'cmt-gh', label: 'Reply on GitHub' })}
     </div>
     ${(t.comments || []).map(c => `<div class="cmt-msg">
       <div class="cmt-who">${esc(c.author || 'unknown')}</div>
@@ -5372,9 +5691,9 @@ function trimmedHtml(body) {
 const ACTIVITY_QUERY = `query($owner: String!, $name: String!, $n: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $n) {
-    reviews(first: 100) { totalCount nodes { author { login } state body url submittedAt } }
-    comments(first: 100) { totalCount nodes { author { login } body url createdAt } }
-    reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated path line originalLine
+    reviews(last: 100) { totalCount nodes { author { login } state body url submittedAt } }
+    comments(last: 100) { totalCount nodes { author { login } body url createdAt } }
+    reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated path line originalLine
       comments(first: 100) { totalCount nodes { author { login } body url createdAt } } } }
   } } }`;
 
@@ -5387,11 +5706,26 @@ const VERDICT = {
 
 function activityKey(p) { return `${p.repo}#${p.number}`; }
 
+/* The count badge on Activity: how many comments the last sweep saved on this
+ * PR (every comment in a thread counts). Yellow when some are still waiting on
+ * you (unresolved threads or unanswered feedback), the accent otherwise, and no
+ * badge at all on a silent PR. */
+function activityCount(p) {
+  return savedActivity(p).items.reduce((n, it) => n + (it.comments ? it.comments.length : 1), 0);
+}
+
 function activityMenuItem(p) {
+  const n = activityCount(p);
+  const waiting = (p.unresolved_threads || p.threads?.length || 0) + (p.feedback_unhandled || 0);
+  const badge = n
+    ? ` <span class="act-count${waiting ? ' act-count-warn' : ''}" aria-label="${n} comment${n === 1 ? '' : 's'}${
+      waiting ? ', some waiting on you' : ''}">${n > 99 ? '99+' : n}</span>`
+    : '';
   return {
     attrs: `data-activity="${esc(activityKey(p))}"`,
-    title: esc('Read the whole conversation — reviews, comments and threads, with your replies'),
-    label: 'Activity',
+    title: esc(`Read the whole conversation — reviews, comments and threads, with your replies${n ? ` (${n} saved)` : ''}`),
+    label: `Activity${badge}`,
+    icon: ICON_ACTIVITY,
   };
 }
 
@@ -5408,7 +5742,7 @@ async function fetchActivity(p) {
     throw new Error('Cannot verify the saved GitHub identity');
   }
   const proxy = ws.ghProxy;
-  if (!proxy) throw new Error('No GitHub proxy configured');
+  if (!proxy) throw new Error('No GitHub proxy set: github.proxy in the Pulls config');
   const res = await ghFetch(proxy, '/graphql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5443,7 +5777,7 @@ async function fetchActivity(p) {
   const more = pr.reviews.totalCount > pr.reviews.nodes.length
     || pr.comments.totalCount > pr.comments.nodes.length
     || pr.reviewThreads.totalCount > pr.reviewThreads.nodes.length;
-  return { items: items.sort((a, b) => a.at - b.at), more };
+  return { items: items.sort((a, b) => b.at - a.at), more };
 }
 
 /* What the sweep saved, in the same model, for when the live read fails. The
@@ -5474,7 +5808,7 @@ function savedActivity(p) {
       items.push({ kind: 'review', state: f.review_state || 'COMMENTED', ...c });
     }
   }
-  return { items: items.sort((a, b) => a.at - b.at), more: false };
+  return { items: items.sort((a, b) => b.at - a.at), more: false };
 }
 
 /* GitHub-flavoured markdown, the safe subset: everything is escaped first,
@@ -5556,8 +5890,7 @@ function actMsgHtml(m, { verdict = null, what = '' } = {}) {
       ${you ? '<span class="act-you-tag">you</span>' : ''}
       ${v ? `<span class="label ${v.tone}">${esc(v.label)}</span>` : what ? `<span class="act-what">${esc(what)}</span>` : ''}
       ${m.at ? `<span class="act-when">${timeHtml(m.at)}</span>` : ''}
-      ${m.url ? `<a class="act-gh-one" href="${esc(m.url)}" target="${LINK_TARGET}" rel="noopener"
-        aria-label="Open this on GitHub" data-tooltip="Open this on GitHub">↗</a>` : ''}
+      ${ghIconHtml(m.url, null, { cls: 'act-gh-one', label: 'Open this on GitHub' })}
     </div>
     ${body ? `<div class="act-text markdown-content">${body}</div>` : ''}
   </div>`;
@@ -5592,24 +5925,29 @@ function activityBodyHtml(st) {
       ? 'The last sweep saved no comments on this PR.' : 'Nobody has said anything on this PR yet.'}</p>`;
   }
   return `${note}<ol class="act-list">${items.map(actItemHtml).join('')}</ol>${
-    more ? '<p class="act-note">Long conversation: this shows the first 100 of each kind. The rest is on GitHub.</p>' : ''}`;
+    more ? '<p class="act-note">Long conversation: this shows the latest 100 of each kind. Older ones are on GitHub.</p>' : ''}`;
 }
 
 /* Bumped on every open, so a slow read for a sheet that was closed, or
  * reopened on another PR, never paints over the current one. */
 let ACTIVITY_SEQ = 0;
 
-function activityDialog() {
-  let dlg = document.getElementById('act-sheet');
+/* The sheet scaffold, shared by Activity and the review round: a modal
+ * <dialog> with a fixed head (title, PR line, Close), a scroller that takes
+ * focus on open, and a foot. Esc closes it natively; so do Close and a click
+ * on the backdrop. A session link inside it closes the sheet and navigates,
+ * since the board's own [data-thread] wiring only covers the page. */
+function sheetDialog(id, title, { onClose } = {}) {
+  let dlg = document.getElementById(id);
   if (dlg) return dlg;
   dlg = document.createElement('dialog');
-  dlg.id = 'act-sheet';
+  dlg.id = id;
   dlg.className = 'act-sheet';
-  dlg.setAttribute('aria-labelledby', 'act-title');
+  dlg.setAttribute('aria-labelledby', `${id}-title`);
   dlg.innerHTML = `<div class="act-wrap">
       <div class="act-head">
         <div class="act-head-text">
-          <h2 class="title" id="act-title">Activity</h2>
+          <h2 class="title" id="${id}-title">${esc(title)}</h2>
           <p class="act-pr"></p>
         </div>
         <button type="button" class="icon-btn act-close" aria-label="Close" data-tooltip="Close">${oi('x')}</button>
@@ -5618,14 +5956,35 @@ function activityDialog() {
       <div class="act-foot"></div>
     </div>`;
   dlg.addEventListener('click', e => {
-    if (e.target === dlg || e.target.closest('.act-close')) dlg.close();
+    if (e.target === dlg || e.target.closest('.act-close')) { dlg.close(); return; }
+    const t = e.target.closest('[data-thread]');
+    if (t) {
+      e.preventDefault();
+      dlg.close();
+      lucidos.ui.navigate('thread', { id: t.dataset.thread });
+    }
   });
   dlg.addEventListener('close', () => {
-    ACTIVITY_SEQ++;
+    onClose?.();
     document.documentElement.classList.remove('act-open');
   });
   document.body.appendChild(dlg);
   return dlg;
+}
+
+function showSheet(dlg) {
+  if (!dlg.open) {
+    dlg.showModal();
+    document.documentElement.classList.add('act-open');
+  }
+  dlg.querySelector('.act-scroll').scrollTop = 0;
+}
+
+const sheetPrHtml = p => `<span class="act-num">${esc(shortRepo(p.repo))}#${esc(p.number)}</span>
+    <span class="act-pr-title">${esc(p.title || '(untitled)')}</span>`;
+
+function activityDialog() {
+  return sheetDialog('act-sheet', 'Activity', { onClose: () => { ACTIVITY_SEQ++; } });
 }
 
 async function openActivity(key) {
@@ -5641,16 +6000,10 @@ async function openActivity(key) {
     scroller.innerHTML = activityBodyHtml(st);
     scroller.setAttribute('aria-busy', String(st.status === 'loading'));
   };
-  dlg.querySelector('.act-pr').innerHTML = `<span class="act-num">${esc(shortRepo(p.repo))}#${esc(p.number)}</span>
-    <span class="act-pr-title">${esc(p.title || '(untitled)')}</span>`;
-  dlg.querySelector('.act-foot').innerHTML = p.url ? `<a class="action-btn action-btn-secondary act-open-gh" href="${esc(p.url)}"
-    target="${LINK_TARGET}" rel="noopener"${openAttrs(p)}>Open on GitHub ↗</a>` : '';
+  dlg.querySelector('.act-pr').innerHTML = sheetPrHtml(p);
+  dlg.querySelector('.act-foot').innerHTML = ghBtnHtml(p.url, p, { cls: 'act-open-gh' });
   paint({ status: 'loading' });
-  if (!dlg.open) {
-    dlg.showModal();
-    document.documentElement.classList.add('act-open');
-  }
-  scroller.scrollTop = 0;
+  showSheet(dlg);
   let st;
   try {
     st = { status: 'live', model: await fetchActivity(p) };
@@ -5667,7 +6020,7 @@ document.addEventListener('click', e => {
   openActivity(b.dataset.activity);
 });
 
-/* The bottom-right "Open on GitHub" action.
+/* The bottom-right GitHub action: the mark and "GitHub" (ghBtnHtml).
  *
  * WHY IT IS STILL AN <a href>. On the host it goes through the Open PR
  * interceptor like every other GitHub link in the app (see wireGitHubLinks),
@@ -5683,10 +6036,7 @@ document.addEventListener('click', e => {
  * card with a ⋯ menu (moreMenuHtml) the menu comes after it, as the last
  * control. */
 function openPrHtml(p) {
-  if (!p.url) return '';
-  return `<a class="btn-inline btn-open" href="${esc(p.url)}" target="${LINK_TARGET}"
-    rel="noopener"${openAttrs(p)}
-    data-tooltip="Open ${esc(shortRepo(p.repo))}#${esc(p.number)} on GitHub">Open on GitHub ↗</a>`;
+  return ghBtnHtml(p.url, p, { cls: 'btn-open' });
 }
 
 
@@ -5704,6 +6054,7 @@ function addressMenuItem(p) {
     attrs: `data-address="${esc(key)}"`,
     title: esc(`Spawn a coding agent that reads the ${n} open thread${n === 1 ? '' : 's'}, makes the mechanical fixes, verifies, and pushes. It never replies on the PR — questions come back as drafts.`),
     label: esc(`Address ${n} comment${n === 1 ? '' : 's'}…`),
+    icon: ICON_ADDRESS,
   };
 }
 
@@ -5740,7 +6091,7 @@ function addressBitsHtml(p, { menu = false } = {}) {
   }
 
   const done = ADDRESSED.get(key);
-  if (done) return addressedHtml(done);
+  if (done) return addressedHtml(done, p);
 
   if (!canAddress(p)) return '';
   const n = p.threads.length;
@@ -5756,15 +6107,15 @@ function addressBitsHtml(p, { menu = false } = {}) {
    * opens and ends in a chevron like `Findings & checks` (viewBtnsHtml). The count
    * rides after the label, the way the findings count does. */
   const read = view.page === 'comments' ? '' :
-    `<button type="button" class="btn-inline btn-go" data-comments="${esc(`${p.repo}#${p.number}`)}"
+    `<button type="button" class="${BTN2} btn-go" data-comments="${esc(`${p.repo}#${p.number}`)}"
       data-tooltip="Open the ${n} thread${n === 1 ? '' : 's'} in full — every reply, nothing clipped, before you hand ${n === 1 ? 'it' : 'them'} to an agent.">
-      ${ICON_ASK}<span>Comments</span><span class="btn-n">${n}</span>${CHEV}</button>`;
+      ${ICON_THREAD}<span>Comments</span><span class="btn-n">${n}</span>${CHEV}</button>`;
   /* On a card with a ⋯ menu the spend lives there (addressMenuItem); the strip
    * keeps only the read route. */
   if (menu && read) return read;
-  return `<button type="button" class="btn-inline" data-address="${esc(key)}"
+  return `<button type="button" class="${BTN2}" data-address="${esc(key)}"
       data-tooltip="Spawn a coding agent that reads the ${n} open thread${n === 1 ? '' : 's'}, makes the mechanical fixes, verifies, and pushes. It never replies on the PR — questions come back as drafts.">
-      Address ${n} comment${n === 1 ? '' : 's'}
+      ${ICON_ADDRESS}<span>Address ${n} comment${n === 1 ? '' : 's'}</span>
     </button>
     ${read}
     <span class="muted card-hint">agent fixes what's mechanical, drafts replies for the rest</span>`;
@@ -5772,10 +6123,10 @@ function addressBitsHtml(p, { menu = false } = {}) {
 
 /* What the agent left behind, after it's gone. Keyed on the head it ran against,
  * so a later push clears it — the outcome describes a SHA, not a PR. */
-function addressedHtml(d) {
+function addressedHtml(d, p) {
   const thread = d.thread_id
     ? ` <span class="linkish" data-thread="${esc(d.thread_id)}">open the session</span>` : '';
-  if (d.rail === 'address-review') return addressReviewHtml(d);
+  if (d.rail === 'address-review') return addressReviewHtml(p, d);
   const replies = d.needs_reply
     ? `<span class="strand warn">${d.needs_reply} of ${d.threads ?? '?'} need${
         d.needs_reply === 1 ? 's' : ''} a reply from you — the agent drafted ${
@@ -5800,32 +6151,158 @@ function addressedHtml(d) {
     ${replies}`;
 }
 
-/* An automatic /address-review round (a rail that does not ship with Pulls). Unlike the button rail, the
- * skill posts its own replies, so the only thing left for me is the hand-offs:
- * questions the code can't settle (screenshots, product calls, P1s it would
- * have declined). Those lead. */
-function addressReviewHtml(d) {
-  const round = d.round ? `Round ${d.round}/3` : '/address-review';
-  const items = Array.isArray(d.hand_off_items) ? d.hand_off_items : [];
-  const hand = d.hand_offs
-    ? `<span class="strand warn">${d.hand_offs} left for you — the code can't answer
-        ${d.hand_offs === 1 ? 'it' : 'them'}${items.length
-          ? `: ${items.slice(0, 3).map(s => esc(String(s).slice(0, 120))).join(' · ')}` : ''}.</span>` : '';
-  if (d.outcome === 'capped') {
-    return `<span class="strand warn">3 review rounds reached — labelled review-cap,
-      the agent stopped. This one needs your eyes.</span>${hand}`;
-  }
-  if (d.outcome === 'failed') {
-    return `<span class="strand warn">${round} could not finish${
-      d.summary ? ` — ${esc(String(d.summary).slice(0, 160))}` : ''}.</span>${hand}`;
-  }
-  if (d.outcome === 'addressed') {
-    return `<span class="strand ok">${round}: pushed ${d.changed ?? ''} fix${d.changed === 1 ? '' : 'es'}${
-      d.new_sha7 ? ` as <code>${esc(d.new_sha7)}</code>` : ''} and replied on the threads.</span>
-      ${reaskedHtml(d)}${hand}`;
-  }
-  return `<span class="strand ok">${round}: ${esc(String(d.summary || 'answered, no code change').slice(0, 160))}</span>${hand}`;
+/* ---------- the review round: one row, the rest in a sheet ----------
+ *
+ * An automatic /address-review round (a rail that does not ship with Pulls)
+ * and the comments already handled used to stack as loose paragraphs in the
+ * drawer. They are one row now, "Review round 1/3 · nothing pushed" with a
+ * handled count, that opens the round sheet (openRound). Unlike the button
+ * rail, the skill posts its own replies, so what is left for me is the
+ * hand-offs (questions the code can't settle: screenshots, product calls, P1s
+ * it would have declined), a capped or failed round, and a push nobody was
+ * re-asked about. Those never hide behind the tap: the row turns yellow, names
+ * a capped or failed outcome, badges the hand-offs, and spells out a failed
+ * re-ask, the one alert with no badge of its own. */
+function roundOf(p) {
+  const key = resolveKey(p);
+  if (ADDRESSING.get(key)) return null;
+  const d = ADDRESSED.get(key);
+  return d?.rail === 'address-review' ? d : null;
 }
+
+const roundTitle = d => d ? (d.round ? `Review round ${d.round}/3` : 'Review round') : 'Handled comments';
+const clip = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
+
+/* The agent's summary opens with "Round 1 on #1462:", which the row and the
+ * sheet already say. */
+function roundSummary(d) {
+  const s = String(d?.summary || '')
+    .replace(/^\s*round\s+\d+(?:\s*\/\s*\d+)?(?:\s+on\s+\S*#\d+)?\s*[:—–-]\s*/i, '').trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
+function roundOutcome(d) {
+  const n = Number(d.changed) || 0;
+  const fixes = n ? `${n} fix${n === 1 ? '' : 'es'}` : 'fixes';
+  if (d.outcome === 'capped') return { short: 'capped', label: 'Capped', tone: 'label-warning' };
+  if (d.outcome === 'failed') return { short: 'failed', label: 'Failed', tone: 'label-error' };
+  if (d.outcome === 'addressed') return { short: `pushed ${fixes}`, label: `Pushed ${fixes}`, tone: 'label-success' };
+  return { short: 'nothing pushed', label: 'Answered', tone: 'label-neutral' };
+}
+
+/* Items arrive tagged "[hand-off]", which the "Left for you" heading already says. */
+const roundHandItems = d => (Array.isArray(d?.hand_off_items) ? d.hand_off_items : [])
+  .map(s => String(s).replace(/^\s*\[hand-?off\]\s*/i, '')).filter(s => s.trim());
+const roundHandCount = d => Number(d?.hand_offs) || roundHandItems(d).length;
+const reaskOf = d => REASKED.get(`${d.repo}#${d.pr}@${d.sha7}`);
+
+/* What needs me, as short escaped lines for the row. */
+function roundAlerts(d) {
+  if (!d) return [];
+  const out = [];
+  if (d.outcome === 'capped') out.push('3 rounds reached and labelled review-cap. The agent stopped, so this one needs your eyes.');
+  if (d.outcome === 'failed') {
+    const sum = roundSummary(d);
+    out.push(`${esc(roundTitle(d))} couldn't finish${sum ? `: ${esc(clip(sum, 120))}` : ''}.`);
+  }
+  const items = roundHandItems(d);
+  const n = roundHandCount(d);
+  if (n) out.push(`${n} left for you${items.length ? `: ${items.slice(0, 3).map(s => esc(clip(s, 120))).join(' · ')}` : ''}`);
+  const r = reaskOf(d);
+  if (r?.ok === false) out.push(`Nobody was re-asked${r.reason ? `: ${esc(clip(r.reason, 120))}` : ''}. The PR reads as in review with nobody looking.`);
+  return out;
+}
+
+function addressReviewHtml(p, d = roundOf(p)) {
+  const handled = handledOf(p);
+  if (!d && !handled.length) return '';
+  const alerts = roundAlerts(d);
+  /* The other alerts repeat the sheet word for word and the row already says
+   * them (outcome, "N for you"), so only a failed re-ask gets a line here. */
+  const r = d && reaskOf(d);
+  const reask = r?.ok === false ? alerts[alerts.length - 1] : '';
+  const o = d && roundOutcome(d);
+  /* "Round 1/3" here: the sheet's title says "Review round", and the
+   * shorter label keeps the outcome on one line at phone width. */
+  const text = [d ? roundTitle(d).replace(/^Review round/, 'Round') : roundTitle(d), o?.short].filter(Boolean).join(' · ');
+  const hand = roundHandCount(d);
+  const say = `${text}${handled.length ? `, ${handled.length} comment${handled.length === 1 ? '' : 's'} handled` : ''}${
+    hand ? `, ${hand} left for you` : ''}. Open the details`;
+  return `<div class="round-row">
+    <button type="button" class="${BTN2} btn-go round-open${alerts.length ? ' round-warn' : ''}"
+      data-round="${esc(activityKey(p))}" aria-haspopup="dialog" aria-label="${esc(say)}"
+      data-tooltip="${d ? 'The round, what it pushed, and the comments already handled' : 'The comments already handled'}">
+      ${alerts.length ? oi('alert') : oi('check')}<span class="round-text">${esc(text)}</span>${
+      handled.length ? `<span class="act-count">${handled.length}${d ? ' handled' : ''}</span>` : ''}${
+      hand ? `<span class="act-count act-count-warn">${hand} for you</span>` : ''}${CHEV}</button>
+    ${reask ? `<ul class="round-alerts"><li>${oi('alert')}<span>${reask}</span></li></ul>` : ''}
+  </div>`;
+}
+
+/* The sheet: what is left for me first, then the round, then the handled
+ * comments, one scannable line each. */
+function roundBodyHtml(p, d, handled) {
+  const items = roundHandItems(d);
+  const hand = roundHandCount(d);
+  const left = hand ? `<section class="rs-sec rs-left" aria-labelledby="rs-left-h">
+      <h3 class="rs-h" id="rs-left-h">${oi('alert')}<span>Left for you</span><span class="act-count act-count-warn">${hand}</span></h3>
+      ${items.length ? `<ul class="rs-list rs-hand">${items.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`
+        : `<p class="rs-line">The code can't answer ${hand === 1 ? 'it' : 'them'}. The session has the details.</p>`}
+    </section>` : '';
+  let round = '';
+  if (d) {
+    const o = roundOutcome(d);
+    const sum = roundSummary(d);
+    const r = reaskOf(d);
+    const facts = [
+      d.new_sha7 && ['Pushed', `<code>${esc(d.new_sha7)}</code>`],
+      d.verified && ['Verified', `<code>${esc(d.verified)}</code>`],
+      r && ['Reviewers', reaskedHtml(d)],
+      d.thread_id && ['Session', `<button type="button" class="linkish" data-thread="${esc(d.thread_id)}">Open the session</button>`],
+    ].filter(Boolean);
+    round = `<section class="rs-sec" aria-labelledby="rs-round-h">
+      <h3 class="rs-h" id="rs-round-h"><span>This round</span><span class="label ${o.tone}">${esc(o.label)}</span>${
+        atMs(d.at) ? `<span class="rs-when">${timeHtml(atMs(d.at))}</span>` : ''}</h3>
+      ${d.outcome === 'capped' ? `<p class="act-note act-note-warn">${oi('alert')}<span>3 rounds reached and labelled review-cap. The agent stopped, so this one needs your eyes.</span></p>` : ''}
+      ${sum ? `<p class="rs-sum">${esc(sum)}</p>` : ''}
+      ${facts.length ? `<dl class="rs-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
+    </section>`;
+  }
+  const done = handled.length ? `<section class="rs-sec" aria-labelledby="rs-done-h">
+      <h3 class="rs-h" id="rs-done-h">${oi('check')}<span>Handled comments</span><span class="act-count">${handled.length}</span></h3>
+      <ul class="rs-list rs-done">${handled.map(f => {
+        const where = feedbackWhere(f);
+        return `<li class="rs-item">${avatarHtml(f.author)}<span class="act-who">${esc(f.author || 'unknown')}</span>
+          <span class="rs-where" data-tooltip="${esc(where)}">${esc(where)}</span>
+          <span class="label ${f.resolved ? 'label-success' : 'label-neutral'}">${f.resolved ? 'Resolved' : 'You replied'}</span>
+          ${ghIconHtml(f.url || p.url, p, { label: `Open ${f.author || 'this'} comment on GitHub` })}</li>`;
+      }).join('')}</ul>
+    </section>` : '';
+  return left + round + done;
+}
+
+function openRound(key) {
+  const p = (MINE?.prs || []).find(x => activityKey(x) === key);
+  if (!p) {
+    lucidos.ui.toast('That PR is gone from the board', 'warning', { key: 'activity' });
+    return;
+  }
+  const d = roundOf(p);
+  const handled = handledOf(p);
+  const dlg = sheetDialog('round-sheet', 'Review round');
+  dlg.querySelector('.title').textContent = roundTitle(d);
+  dlg.querySelector('.act-pr').innerHTML = sheetPrHtml(p);
+  dlg.querySelector('.act-scroll').innerHTML = roundBodyHtml(p, d, handled);
+  dlg.querySelector('.act-foot').innerHTML = ghBtnHtml(p.url, p, { cls: 'act-open-gh' });
+  showSheet(dlg);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-round]');
+  if (!b) return;
+  e.stopPropagation();
+  openRound(b.dataset.round);
+});
 
 /* Did anyone get told about that push?
  *
@@ -5905,9 +6382,9 @@ function resolveBitsHtml(p) {
   const tip = merge
     ? `Spawn a coding agent that merges ${esc(p.base_ref)} into ${esc(p.head_ref)}, resolves the conflicts, verifies, and pushes. This repo forbids force-pushing, so nothing is rewritten.`
     : `Spawn a coding agent that rebases ${esc(p.head_ref)} onto ${esc(p.base_ref)}, resolves the conflicts, verifies, and force-pushes with lease.`;
-  return `<button type="button" class="btn-inline" data-resolve="${esc(resolveKey(p))}"
+  return `<button type="button" class="${BTN2}" data-resolve="${esc(resolveKey(p))}"
       data-tooltip="${tip}">
-      ${label}
+      ${ICON_MERGE}<span>${label}</span>
     </button>
     <span class="muted card-hint">${how}</span>`;
 }
@@ -6125,9 +6602,9 @@ function prepBitsHtml(row) {
   }
   const c = prepControl(row);
   if (!c || c.redo) return '';
-  return `<button type="button" class="btn-inline" data-prep="${esc(c.key)}"
+  return `<button type="button" class="${BTN2}" data-prep="${esc(c.key)}"
     data-tooltip="${c.title}">
-    ${c.label}
+    ${ICON_PREP}<span>${c.label}</span>
   </button>`;
 }
 
@@ -6271,28 +6748,28 @@ function detailHtml() {
           ? `<strong>${nPick}</strong> picked for one comment`
           : `<span class="note">Tick the findings you'd comment on. They go out as one comment, not ${all.length}.</span>`}
       </div>
-      ${sweep.length ? `<button class="btn-inline" id="pickall"${folded.nits.length
+      ${sweep.length ? `<button class="${BTN2}" id="pickall"${folded.nits.length
         ? ' data-tooltip="Every issue and plausible finding shown, one per defect. Nits are picked one at a time."' : ''}>${
-        allShown ? 'Unpick these'
-          : `Pick all ${sweep.length} ${folded.nits.length ? 'but nits' : 'shown'}`}</button>` : ''}
-      ${nPick ? '<button class="btn-inline" id="clearpicks">Clear</button>' : ''}
-      ${discussBtnHtml(`find:${e.key}`, { cls: 'action-btn action-btn-secondary btn-ic', label: 'Discuss this PR' })}
-      <button class="action-btn" id="compose"${nPick ? '' : ' disabled'}
+        allShown ? `${ICON_X}<span>Unpick these</span>`
+          : `${ICON_FINDINGS}<span>Pick all ${sweep.length} ${folded.nits.length ? 'but nits' : 'shown'}</span>`}</button>` : ''}
+      ${nPick ? `<button class="${BTN2}" id="clearpicks">${ICON_X}<span>Clear</span></button>` : ''}
+      ${discussBtnHtml(`find:${e.key}`, { label: 'Discuss this PR' })}
+      <button class="action-btn btn-ic" id="compose"${nPick ? '' : ' disabled'}
         data-tooltip="${nPick
           ? `Build one submitted review out of the ${nPick} picked finding${nPick > 1 ? 's' : ''} — clears the review request, unlike a plain comment`
           : 'Pick at least one finding first'}">
-        Compose review${nPick ? ` (${nPick})` : ''}
+        ${ICON_SEND}<span>Compose review${nPick ? ` (${nPick})` : ''}</span>
       </button>
     </div>
 
     ${testN ? `<div class="filters">
-      <button class="action-btn action-btn-secondary" id="toggletests"
+      <button class="${BTN2}" id="toggletests"
         data-tooltip="${view.showTests
           ? 'Show only findings about the product code, hiding the ones about this PR&rsquo;s own tests.'
           : 'Bring back findings that are about this PR&rsquo;s own test files.'}">
-        ${view.showTests
+        ${ICON_FILTER}<span>${view.showTests
           ? `Product code only (hides ${testN} on test files)`
-          : `Show ${testN} finding${testN > 1 ? 's' : ''} on test files`}
+          : `Show ${testN} finding${testN > 1 ? 's' : ''} on test files`}</span>
       </button>
     </div>` : ''}
     ${bodyHtml}
@@ -6366,10 +6843,10 @@ function findingHtml(key, f, dupes = [], bandVerdict = null, underCategory = fal
     ${carry}
     ${open ? `<div class="row-drawer" id="${did}">
       <div class="f-actions">
-        <button class="btn-inline" data-note="${esc(ik)}"
+        <button class="${BTN2}" data-note="${esc(ik)}"
           data-tooltip="A line in your own words, appended under this finding in the comment">
-          ${d?.note ? 'Edit note' : 'Add note'}</button>
-        <button class="btn-inline btn-ask" data-ask="finding" data-ref="${esc(ik)}"
+          ${ICON_NOTE}<span>${d?.note ? 'Edit note' : 'Add note'}</span></button>
+        <button class="${BTN2} btn-ask" data-ask="finding" data-ref="${esc(ik)}"
           data-tooltip="Ask a coding agent about this finding — it reads (and can run) the code at this head, with the finding, the PR and the SHA attached">
           ${ICON_ASK}<span>Ask</span></button>
       </div>
@@ -7176,7 +7653,7 @@ function prHeadHtml({ pr, sha7, author, head, files = null, state = 'open', labe
       <span class="pr-state pr-state-${esc(state)}">${oi(s.icon)}${esc(s.label)}</span>
       ${bits}
       ${labels ? `<span class="pr-labels">${labels}</span>` : ''}
-      ${pr.url ? `<a class="linkish go-gh" href="${esc(pr.url)}" target="${LINK_TARGET}"${openAttrs(pr)}>open on GitHub ↗</a>` : ''}
+      ${ghIconHtml(pr.url, pr, { cls: 'go-gh' })}
     </div>
   </header>`;
 }
@@ -7361,8 +7838,8 @@ function storyBandHtml(h, read) {
       flow.changed_lines !== undefined || flow.kind ? `<div class="row-sub">${flowMeta(flow)}</div>` : ''}</div>` : '';
     return `<div class="story-fig" data-fig-key="${esc(key)}"${steps
       ? ` data-steps="1"${isOpen ? ' data-fig-open="1"' : ''}` : ''}>${head}${steps}${steps
-      ? `<button type="button" class="btn story-fig-toggle" data-story-fig aria-expanded="${isOpen}">${
-          isOpen ? 'Hide the diagram' : 'Show as a diagram'}</button><p class="story-cap story-cap-phone muted"${
+      ? `<button type="button" class="${BTN2} story-fig-toggle" data-story-fig aria-expanded="${isOpen}">${
+          storyToggleHtml(isOpen)}</button><p class="story-cap story-cap-phone muted"${
           isOpen ? '' : ' hidden'}>Scrolls sideways.</p>` : ''}${diagramHtml(path, i, g, flow, what)}${g.level === 'module'
       ? '<p class="story-cap">Drawn at module level: participants are modules, messages the calls between them.</p>' : ''}</div>`;
   };
@@ -7530,7 +8007,7 @@ function openShot(src, cap) {
     dlg = document.createElement('dialog');
     dlg.id = 'shot-view';
     dlg.className = 'shot-view';
-    dlg.innerHTML = `<button type="button" class="btn shot-close">Close</button><img alt=""><p class="shot-view-cap"></p>`;
+    dlg.innerHTML = `<button type="button" class="${BTN2} shot-close">${ICON_X}<span>Close</span></button><img alt=""><p class="shot-view-cap"></p>`;
     dlg.addEventListener('click', e => {
       if (e.target === dlg || e.target.closest('.shot-close')) dlg.close();
     });
@@ -7676,7 +8153,7 @@ document.addEventListener('click', e => {
   if (isOpen) STORY_FIG_OPEN.add(key); else STORY_FIG_OPEN.delete(key);
   if (isOpen) fig.dataset.figOpen = '1'; else delete fig.dataset.figOpen;
   b.setAttribute('aria-expanded', String(isOpen));
-  b.textContent = isOpen ? 'Hide the diagram' : 'Show as a diagram';
+  b.innerHTML = storyToggleHtml(isOpen);
   const cap = fig.querySelector('.story-cap-phone');
   if (cap) cap.hidden = !isOpen;
   const box = fig.querySelector('.story-diagram');
@@ -7814,7 +8291,7 @@ function quizHtml(h) {
           ${x ? gradeLineHtml(x.verdict, x.correction, x.evidence) : '<p class="q-grade muted">Not graded.</p>'}</li>`;
       }).join('')}</ol>
       <div class="chk-act">
-        <button type="button" class="btn-inline" data-check-redo="${esc(k)}">Answer again</button>
+        <button type="button" class="${BTN2}" data-check-redo="${esc(k)}">${ICON_REDO}<span>Answer again</span></button>
         ${tally ? `<span class="chk-note">${esc(tally)}</span>` : ''}
       </div>
     </div>`;
@@ -7832,7 +8309,7 @@ function quizHtml(h) {
           placeholder="What does the code do now?">${esc(vals[i])}</textarea></li>`;
     }).join('')}</ol>
     <div class="chk-act">
-      <button type="button" class="action-btn action-btn-secondary" data-check-submit="quiz"${ready ? '' : ' disabled'}>Submit answers</button>
+      <button type="button" class="${BTN2}" data-check-submit="quiz"${ready ? '' : ' disabled'}>${ICON_SEND}<span>Submit answers</span></button>
       <span class="chk-note" data-check-hint>${esc(ready ? 'Graded one line per question' : `Answer all ${qs.length} — "not sure" counts`)}</span>
     </div>
   </div>`;
@@ -7862,7 +8339,7 @@ function teachHtml(h) {
       ${g.stale || st.run?.stale ? staleHtml(g) : ''}
       ${st.run?.explanation ? `<p class="q-said clamp">You said: ${esc(st.run.explanation)}</p>` : ''}
       ${list}
-      <div class="chk-act"><button type="button" class="btn-inline" data-check-redo="${esc(k)}">Explain again</button></div>
+      <div class="chk-act"><button type="button" class="${BTN2}" data-check-redo="${esc(k)}">${ICON_REDO}<span>Explain again</span></button></div>
     </div>`;
   }
 
@@ -7873,7 +8350,7 @@ function teachHtml(h) {
     <textarea id="${id}" class="tb" rows="4" data-draft="${esc(draftKey(h, 'teachback'))}"
       placeholder="What does this PR change, and how?">${esc(val)}</textarea>
     <div class="chk-act">
-      <button type="button" class="action-btn action-btn-secondary" data-check-submit="teachback"${val.trim() ? '' : ' disabled'}>Get corrections</button>
+      <button type="button" class="${BTN2}" data-check-submit="teachback"${val.trim() ? '' : ' disabled'}>${ICON_SEND}<span>Get corrections</span></button>
     </div>
   </div>`;
 }
@@ -7882,7 +8359,7 @@ function drillHtml(h) {
   const st = drillState(h);
   const head = `<div class="chk-head"><span class="chk-title">Drill</span>
     <span class="chk-note">A thread asks up to 5 questions, each built on your last answer</span></div>`;
-  const ask = label => `<button type="button" class="action-btn action-btn-secondary" data-drill>${esc(label)}</button>`;
+  const ask = label => `<button type="button" class="${BTN2}" data-drill>${ICON_THREAD}<span>${esc(label)}</span></button>`;
   if (st.state === 'pending') {
     return `<div class="chk" id="pp-drill" data-deadline="${Date.parse(st.s.at) + DRILL_TTL_MIN * 60000}">${head}
       ${waitHtml('Starting the drill', st.s.at, 'asked', 'The thread opens here when it is up.')}</div>`;
@@ -8299,21 +8776,21 @@ const DISCUSS_TITLE = 'Start a coding agent you can talk to about this PR — it
  * panels-only page, the comments page. A page is about one PR, so the way to
  * talk about it sits in view rather than behind a ⋯. Disabled while this PR's
  * discussion is starting, from any surface. */
-function discussBtnHtml(src, { cls = 'btn-inline', label = 'Discuss' } = {}) {
+function discussBtnHtml(src, { cls = BTN2, label = 'Discuss' } = {}) {
   if (!canDiscuss(src)) return '';
   return `<button type="button" class="${cls} btn-discuss" data-discuss="${esc(src)}"
     data-tooltip="${esc(DISCUSS_TITLE)}">${ICON_ASK}<span>${esc(label)}</span></button>`;
 }
 
-/* The ⋯ item, for the board's cards. It spends an agent, so it follows Address
- * and Re-prep into the menu rather than sitting inline at the weight of the read
- * routes. */
-function discussMenuItem(src) {
+/* The drawer's item: the same control as Discuss, called Ask, since the row is
+ * short and the bubble icon says the rest. */
+function discussDrawerItem(src) {
   if (!canDiscuss(src)) return null;
   return {
     attrs: `data-discuss="${esc(src)}"`,
     title: esc(DISCUSS_TITLE),
-    label: 'Discuss this PR…',
+    label: 'Ask',
+    icon: ICON_ASK,
   };
 }
 
@@ -8400,7 +8877,7 @@ function wire() {
 
   /* The GitHub anchor no longer competes with a card handler, but the strip sits
    * inside the card and a future card-level handler must not see this click. */
-  root.querySelectorAll('.card-act .btn-open').forEach(el =>
+  root.querySelectorAll('.card-act .btn-open, .hrow-gh').forEach(el =>
     el.addEventListener('click', ev => ev.stopPropagation()));
 
   /* Findings opens the detail page, inside the app (the triage controls live
@@ -8432,9 +8909,7 @@ function wire() {
     render();
   }));
 
-  /* Every refresh control is the same one request: there is no per-head
-   * recheck, so `Check status` under Waiting on GitHub re-reads everything. */
-  for (const id of ['#refresh', '#refresh2', '#checkstatus']) {
+  for (const id of ['#refresh', '#refresh2']) {
     root.querySelector(id)?.addEventListener('click', requestRefresh);
   }
 
@@ -8559,6 +9034,18 @@ function wire() {
       const row = reviewQueue('all', q.assigned !== false, !!q.reviewed_current)
         .find(r => r.q === q);
       await requestPrep(q, row);
+    });
+  });
+
+  root.querySelectorAll('[data-own-prep]').forEach(el => {
+    el.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      for (const p of MINE?.prs || []) {
+        const prep = ownPrepControl(p);
+        if (!prep || `${prep.key}@${prep.h.sha}` !== el.dataset.ownPrep) continue;
+        if (!prep.busy) await requestOwnPrep(p, prep);
+        return;
+      }
     });
   });
 
@@ -9069,6 +9556,7 @@ async function composeComment() {
   await loadAddressing();
   await loadStranded();
   await loadPrepping();
+  await loadOwnPrepping();
   await loadSkillEvents();
   await loadSkillIndex();
   clearTimeout(skelTimer);
@@ -9112,6 +9600,12 @@ async function composeComment() {
     await loadPrepping();
     render();
   });
+  lucidos.sse.on('OwnPrPrepRequested', (e) => {
+    const payload = e?.payload || e || {};
+    OWN_PREPPING.unshift({ payload, created: e?.created || new Date().toISOString() });
+    clearOwnPrepRequest(payload);
+    render();
+  });
   /* The rail REFUSED a queueing. This is the counterpart to the event above and
    * exists because the optimistic lock set on click is a guess: without a
    * refusal signal the card sits at "reviewing · started 0m ago" forever while
@@ -9120,6 +9614,13 @@ async function composeComment() {
    * the user is not told about is indistinguishable from a dead button. */
   lucidos.sse.on('ReviewPrepRefused', async (e) => {
     const p = e?.payload || {};
+    if (p.own_pr) {
+      clearOwnPrepRequest(p);
+      render();
+      lucidos.ui.toast(p.detail || 'The rail did not queue own PR prep', 'warning',
+        { key: 'own-prep', durationMs: 8000 });
+      return;
+    }
     const k = prepKey(p.repo, p.pr, (p.sha || '').slice(0, 7));
     PREPPING.delete(k);
     await loadPrepping();
@@ -9405,6 +9906,7 @@ async function composeComment() {
       await loadShipped();
       await loadQueue();
       await loadPrepping();
+      await loadOwnPrepping();
       await loadSkillEvents();
       await loadSkillIndex();
       /* The skill files carry no event of their own besides the pass's, so a

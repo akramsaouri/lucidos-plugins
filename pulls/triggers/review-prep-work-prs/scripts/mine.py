@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Snapshot the status of MY open PRs across every configured GitHub identity.
 
 This is the OTHER half of the morning question. The review-prep rail answers
@@ -71,12 +70,24 @@ def load_identities():
     for ident in pulls_config.identities(cfg):
         gs = [pulls_config.group(g, cfg) for g in ident["groups"]]
         out.append({**ident, "has_reviewers": bool(cfg["team"]["reviewers"]),
+                    "group_cfgs": gs,
                     "repos": {r["full"].lower(): r for g in gs for r in g["repos"]},
                     "shipped_owners": [g["owner"] for g in gs if g["shipped_lane"]]})
     return out
 
 
 IDENTITIES = load_identities()
+
+
+def require_ci(ident, full):
+    """The `require_ci` of the group a row belongs to, matched the way the app's
+    workspaceOf does: a group listing the repo, else one for its owner. True
+    when neither matches."""
+    full = full.lower()
+    gs = ident.get("group_cfgs") or []
+    g = (next((g for g in gs if any(r["full"].lower() == full for r in g["repos"])), None)
+         or next((g for g in gs if g["owner"].lower() == full.split("/")[0]), None))
+    return g["require_ci"] if g else True
 
 
 def owner_scope(owners):
@@ -947,6 +958,8 @@ def collect(ident):
             "review_decision": review_decision(pr, me),
             "ci": steps.head_ci(pr),
             "has_reviewers": ident["has_reviewers"],
+            # steps.mine_step reads it: False lets "no CI result" reach Merge.
+            "require_ci": require_ci(ident, full),
             "unresolved_threads": len(threads),
             # The threads THEMSELVES, not just how many. Carried on every row
             # regardless of which state won classify(): a conflicted PR can also
@@ -981,7 +994,10 @@ def collect(ident):
             row["ci_head"] = commit["oid"]
             row["ci_checks"] = pr["workflow"]["checks"] if filename else steps.passing_checks(pr)
         row["next"] = steps.mine_step(row)
-        if row["next"]["step"] in ("verify", "ci_off"):
+        # A Merge reached with require_ci off has no CI result, and classify()'s
+        # reason would still say so.
+        if (row["next"]["step"] in ("verify", "ci_off")
+                or (row["next"]["step"] in ("merge", "merge_unreviewed") and row["ci"] != "SUCCESS")):
             row["reason"] = row["next"]["why"]
         row["on_me"] = row["next"]["step"] not in steps.WAIT_STEPS
         out.append(row)

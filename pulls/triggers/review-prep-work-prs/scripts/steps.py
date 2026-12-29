@@ -141,6 +141,13 @@ def verify_why(m, ci):
     return "; ".join(gaps)
 
 
+def ci_clear(ci, row):
+    """Whether the head's CI lets it merge. A row stamped `require_ci: False`
+    (from the Pulls config) treats no CI result as no blocker; failed and running
+    still block."""
+    return ci == "passed" or (ci == "none" and row.get("require_ci") is False)
+
+
 def step(name, why, wait_on=None):
     return {"step": name, "why": why, "wait_on": wait_on}
 
@@ -155,6 +162,7 @@ def mine_step(row, now=None):
     THE MERGE GATE. Merge is a to-do only when GitHub has CONFIRMED the head is
     mergeable AND its CI passed. An approval with UNKNOWN mergeability or no CI
     result is `verify`: a wait on GitHub, not a button and never "ready".
+    A row with `require_ci: False` drops the CI half for "no result" only.
     """
     now = now or datetime.now(timezone.utc)
     if row.get("draft"):
@@ -175,6 +183,8 @@ def mine_step(row, now=None):
                            or any(not ci_name(c) for c in checks)
                            or (configured and not workflow.verified(row))):
         ci = "none"
+    ci_ok = ci_clear(ci, row)
+    passed = ", CI passed" if ci == "passed" else ""
     base = row.get("base_ref") or "base"
     if m == "CONFLICTING":
         return step("conflicts", f"conflicts with {base}")
@@ -195,11 +205,11 @@ def mine_step(row, now=None):
             return step("feedback", f"approved with {_plural(fb, 'unanswered comment')}, read before merging")
         if ci == "running":
             return step("checks", "approved, CI still running", "ci")
-        if m == "MERGEABLE" and ci == "passed":
-            return step("merge", "approved, GitHub says mergeable, CI passed")
+        if m == "MERGEABLE" and ci_ok:
+            return step("merge", "approved, GitHub says mergeable" + passed)
         if workflow.bound(row) and row["workflow"].get("state") in workflow.DISABLED and m == "MERGEABLE":
             return step("ci_off", "Approved · GitHub CI off", "github")
-        return step("verify", "approved, but " + verify_why(m, ci), "github")
+        return step("verify", "approved, but " + verify_why(m, "passed" if ci_ok else ci), "github")
     waiting = row.get("waiting_on") or []
     if waiting:
         who = ", ".join(waiting[:3])
@@ -213,9 +223,9 @@ def mine_step(row, now=None):
     if unreviewed and row.get("has_reviewers") is False:
         if ci == "running":
             return step("checks", "CI still running", "ci")
-        if m == "MERGEABLE" and ci == "passed":
-            return step("merge_unreviewed", "nobody asked for review; mergeable, CI passed")
-        return step("verify", verify_why(m, ci), "github")
+        if m == "MERGEABLE" and ci_ok:
+            return step("merge_unreviewed", "nobody asked for review; mergeable" + passed)
+        return step("verify", verify_why(m, "passed" if ci_ok else ci), "github")
     return step("request", "nobody has been asked to review")
 
 

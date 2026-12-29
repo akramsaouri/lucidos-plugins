@@ -191,6 +191,16 @@ lanes file for that key exists or a request is younger than 3 hours. The payload
 `ReviewPrepRequested` plus `own_pr: true` and `login`; compare `pr.head_sha` with `payload.head_sha`. Only legacy snapshots
 without the full head need the prefix check `pr.head_sha[:7] == payload.sha`.
 
+**Prep on my own PR, by hand.** In a group with manual or automatic prep, my own PR's drawer
+has Prep (Re-prep once lanes exist for the head), with the last prep's time and head beside it.
+It emits `ReviewPrepManualRequested` with `own_pr: true`, `login`, `head_sha` and a
+`request_id`. `prep-a-pr-for-review-on-demand` re-reads the PR live as that login, checks it
+is mine, open, ready for review and in exactly one prep-enabled group, holds a lock so two
+clicks can't both pass, and refuses (`ReviewPrepRefused` with `own_pr: true`) when lanes
+already exist for the head (unless Re-prep), or a request for the same head is younger than
+3 hours with no `PrPrepSkillsProduced` since. Otherwise it emits `OwnPrPrepRequested` with
+`manual: true`. A Prep click on a review row for my own PR is refused with `reason: own_pr`.
+
 **Own PR prep** runs Step 0 exactly as above, writes the files, emits
 `PrPrepSkillsProduced` with `own_pr: true`, and never notifies. No review, no findings, no
 comments, no pushes.
@@ -370,9 +380,9 @@ mutation: treat it as a bug, not a reason to widen the grant.
   concluding a repo is gone.
 - **An org with an IP allow list answers search with 422 and REST with 403** off its
   network. The sweeps report it as unreachable, never as zero PRs.
-- **A script gets `CRED_GITHUB` only because its file declares it** (`# lucidos-credentials:`
-  header). A credential under any other name never reaches the scripts; they fall back to
-  `gh`.
+- **No Pulls script declares a `# lucidos-credentials:` header.** The engine refuses raw
+  credentials to scripts and a header breaks the trigger. Scripts get each login's token from
+  `gh auth token --user <login>` through `pulls_config.gh_env_for`.
 
 
 ## Gotcha: never `rm node_modules` in a chained command (found 2026-12-06)

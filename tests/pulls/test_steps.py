@@ -56,6 +56,12 @@ class StepsTest(unittest.TestCase):
             ("merge_unreviewed", dict(review_decision=None, has_reviewers=False)),
             ("request", dict(review_decision=None)), ("waiting", dict(review_decision=None, waiting_on=["team"])),
             ("nudge", dict(review_decision=None, waiting_on=["team"], updated_at=OLD)),
+            # require_ci off: no CI result stops blocking Merge; failed, running and unknown still do.
+            ("merge", dict(ci=None, ci_checks=[], require_ci=False)), ("ci", dict(ci="FAILURE", require_ci=False)),
+            ("checks", dict(ci="PENDING", require_ci=False)),
+            ("verify", dict(ci=None, mergeable="UNKNOWN", require_ci=False)),
+            ("merge_unreviewed", dict(ci=None, review_decision=None, has_reviewers=False, require_ci=False)),
+            ("verify", dict(ci=None, require_ci=True)), ("verify", dict(ci=None, require_ci="false")),
         ]:
             add(step, dict(GREEN, **updates))
         add("verify", dict(sha7=HEAD[:7], ci="SUCCESS", review_decision="APPROVED", mergeable=True))
@@ -97,6 +103,12 @@ for (const {row, review, got, todo} of cases) {
   }
 }
 """, dict(cases=cases, stamp=NOW.isoformat()))
+
+    def test_shipped_merge_request_log(self):
+        # The app ships its own request-log test for in-app Merge (every method, refusal and cancel).
+        r = subprocess.run(["node", str(PLUGIN / "apps/review-cockpit/tests/merge.test.mjs")],
+                           text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
 
     def test_findings_need_same_owner_and_full_head(self):
         joins = "\n".join(re.findall(r"function (?:sameReviewPr|sameReviewHead|ownerRepo)\(.*?\n}", APP, re.S))
@@ -160,7 +172,7 @@ for(const href of ['https://github.com/example/client/pull/1#issuecomment-1',
         groups = APP[APP.index("function escapeRe("):APP.index("/* Read config.json")]
         select = APP[APP.index("function workspaceOf("):APP.index("/* ---------- opening a PR")]
         prep = APP[APP.index("function reviewRowKey("):APP.index("/* ---------- stranded")]
-        wire = APP[APP.index("  root.querySelectorAll('[data-prep]')"):APP.index("  /* No preventDefault needed any more")]
+        wire = APP[APP.index("  root.querySelectorAll('[data-prep]')"):APP.index("  root.querySelectorAll('[data-own-prep]')")]
         node(groups + select + prep + """
 const assert = require('node:assert/strict');
 const ownerRepo = p => p.repo;
@@ -221,7 +233,7 @@ async function test({p=row,user='viewer',state='active',latest=run,checks=[check
                      live=pr,confirm=true,expected=0,step='merge',policy=ws,
                      reload=()=>policy,confirmed=+(!confirm || expected>0)}={}) {
   current=policy; update=reload;
-  answers=[{login:user}, live, {id:1,path:'.github/workflows/build.yml',state},
+  answers=[{login:user}, {permissions:{push:true},allow_squash_merge:true}, live, {id:1,path:'.github/workflows/build.yml',state},
     {total_count:1,workflow_runs:[latest]}, {total_count:checks.length,check_runs:checks},reviews,{merged:true}];
   writes=[]; confirms=0; ok=confirm; MERGING.clear();
   await requestMerge({...p,next:{step}});

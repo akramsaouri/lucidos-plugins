@@ -171,30 +171,61 @@ call whose answer is worth having under the finger that tapped. A group with
 GitHub.
 
 - **Flow:** tap → *Checking* → live pre-flight → `lucidos.ui.confirm` built from what the
-  pre-flight read → *Merging* → `PUT /repos/<owner>/<repo>/pulls/<n>/merge` with
-  `merge_method: squash`, `sha` pinned to the head the pre-flight checked, and
-  `commit_title: "<PR title> (#n)"` → *Merged*, then `PrMergedFromPulls` (a record) and
-  `PrStatusRefreshRequested`. Every refusal gives the button back. The confirm stays: a
-  merge can't be undone, and a stray tap on a phone must not merge.
-- **The pre-flight is the gate.** Verify the proxy login, open non-draft PR, full head,
+  pre-flight read → *Merging* → `PUT /repos/<owner>/<repo>/pulls/<n>/merge` with the
+  resolved `merge_method`, `sha` pinned to the head the pre-flight checked, and (squash and
+  merge only) `commit_title: "<PR title> (#n)"`; a rebase sends no `commit_title` or
+  `commit_message` → *Merged*, then `PrMergedFromPulls` (a record, carrying `merge_method`)
+  and `PrStatusRefreshRequested`. Every refusal gives the button back. The confirm stays: a
+  merge can't be undone, and a stray tap on a phone must not merge. Its title, body and OK
+  button name the method GitHub's way ("Squash and merge", "Rebase and merge", "Create a
+  merge commit") and the base branch.
+- **Merge method:** `merge_method` (`squash` | `rebase` | `merge`) on the repo entry, else
+  on the group, else `squash`. Any other value is refused by name, never swapped for a
+  default. The settings re-read after the confirm also checks the method is unchanged, so
+  the PUT always sends what the confirm said.
+- **The pre-flight is the gate.** Verify the proxy login, then read `GET /repos/<o>/<r>`
+  and refuse unless `permissions.push` is true and the method's setting
+  (`allow_squash_merge` / `allow_rebase_merge` / `allow_merge_commit`) is true; a missing
+  field counts as no (GitHub only shows merge settings to accounts with write access).
+  Then the open non-draft PR, full head,
   clean mergeability and all current check runs. The snapshot's CI checks must each have
   succeeded on this head. A required workflow must still be active with the same successful
   run and attempt. Refuse missing or truncated evidence. Require a current-head approval
   and no change requests. Only a row explicitly labelled Merge unreviewed may proceed
   without a verdict, and only if nobody is requested and no verdict was recorded.
+- **`require_ci` (the CI switch):** a top-level boolean in `config.json`, overridable per
+  group (`groups[].require_ci`); absent means `true`, and only a literal `false` turns it
+  off (`"false"` as a string does not). With it off, *no CI result* stops blocking:
+  approved, clean, mergeable PRs get the Merge step (`steps.py`, the app's and the
+  pulls-glance widget's `STEPS` port, all reading the `require_ci` that `mine.py` stamps on
+  each row; the app overwrites it from the live config), and the board hides every CI
+  phrase ("No CI result", "CI unverified", "no CI result on the head", the Waiting on GitHub
+  note's CI half). The pre-flight then accepts a head with no check runs and no snapshot
+  CI checks, and skips the workflow-proof read. A failed or still-running check run, a run
+  on another head, or `unstable` still refuses, and every other gate above stays (open,
+  non-draft, clean, head approval, no change requests, push permission, allowed method, SHA
+  pin). The confirm then says "no checks ran". Flipping it back mid-confirm counts as a
+  settings change and refuses. Use it for a repo whose CI is switched off for a while. To
+  turn the gate back on, set `require_ci` to `true` (or delete it) in
+  `artifacts/review-cockpit/config.json`, then press Refresh in Pulls (or emit
+  `PrStatusRefreshRequested`): the pulls-glance widget only sees the flag through the
+  sweep's per-row stamp, and the board re-reads config on a sweep. A Merge tap in between
+  re-reads it and refuses.
 - **Quirks:** every call sends a `User-Agent` (without one GitHub answers 403 "Request
   forbidden by administrative rules"); merging an already-merged PR answers 200, so the
   pre-flight stops on `merged: true` before any PUT; a lost PUT may still have merged, so the
   app re-reads the PR before saying anything.
 
-**Before turning it on for a group**, check: can the proxy's account see the repo? Does the
-repo allow squash merges (the PUT hard-codes squash)? Keep these checks in place regardless
-of the repository's branch protection.
+**Before turning it on for a group**, check: can the proxy's account push to the repo? Which merge
+methods does the repo allow? Set `merge_method` to one of them (the default is squash); the
+pre-flight refuses a disallowed method rather than letting GitHub answer 405. Keep these
+checks in place regardless of the repository's branch protection.
 
 **Activity** uses the configured GitHub proxy for a read-only GraphQL query on demand.
 It checks the viewer against the group login and falls back to labelled sweep excerpts
 when the proxy is missing, mismatched or unavailable. It cannot reply, resolve or merge.
 
 **Testing it:** stub `lucidos.proxy` with scripted GitHub replies and assert on the request
-log: no refusal or cancel may send a PUT, and the happy path sends exactly one. Never test
-by merging a real PR.
+log: no refusal or cancel may send a PUT, and the happy path sends exactly one, with the
+right body for each method. `node tests/merge.test.mjs` in the app folder does exactly this.
+Never test by merging a real PR.

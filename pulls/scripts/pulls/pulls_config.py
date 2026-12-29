@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """The one place Pulls learns who you are and which repos it watches.
 
 Every Pulls script reads `data/artifacts/review-cockpit/config.json` through
@@ -23,13 +22,11 @@ and GitHub answers a private repo the token can't see with 404, which reads as
 "repo deleted" rather than "wrong identity". So a missing token is a hard,
 named error here; it never falls back to the ambient account.
 
-The token comes from, in order:
-  1. the Lucidos credential `github.credential` names, when it is set and the
-     engine injected it. The engine hands a script a `CRED_*` only when the
-     script's own file names it, so every Pulls entry script declares
-     `# lucidos-credentials: CRED_GITHUB`: the credential must be called
-     `github` to reach them;
-  2. `gh auth token --user <login>` in the group's or global `gh_config_dir`.
+The token comes from `gh auth token --user <login>` in the group's or global
+`gh_config_dir`. No Pulls script declares a Lucidos credential header: the
+engine refuses raw credentials to scripts, and such a header breaks the
+trigger. A `CRED_*` for the legacy `github.credential` is still honoured when
+something else puts it in the environment, but nothing in Pulls does.
 """
 import json
 import os
@@ -160,6 +157,10 @@ def normalise(raw):
             "prep": prep is not False,
             "auto_prep": prep is True or prep == "automatic",
             "in_app_merge": bool(g.get("in_app_merge", False)) and bool(github["proxy"]),
+            # The group's `require_ci`, else the top-level one, else True. Only a
+            # literal false turns the CI gate off (steps.mine_step reads it per row).
+            "require_ci": (g["require_ci"] if isinstance(g.get("require_ci"), bool)
+                           else raw.get("require_ci")) is not False,
             "shipped_lane": bool(g.get("shipped_lane", False)),
             "app_tagged": bool(g.get("app_tagged", False)),
         })
@@ -388,8 +389,7 @@ def registered_path(name):
 
 def missing_token_msg(login, gh_config_dir=None, credential=None):
     """What to print when gh_env returns None. Names the account, not the dir."""
-    where = (f"the {credential} credential ({credential_env(credential)}) or " if credential else "")
-    return (f"no GitHub token for {login}: checked {where}gh in "
+    return (f"no GitHub token for {login}: checked gh in "
             f"{gh_config_dir or DEFAULT_GH_CONFIG_DIR}. Is that account still logged in? "
             f"Check `gh auth status`, or re-run the Pulls setup")
 

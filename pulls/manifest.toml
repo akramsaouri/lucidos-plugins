@@ -1,5 +1,5 @@
 id = "pulls"
-version = "0.7.0"
+version = "0.8.0"
 name = "Pulls"
 description = "Pulls shows one next action or wait for each pull request. Read approval comments and Activity, see which checks passed on the current commit and prepare reviews on demand or automatically. Setup asks for your GitHub login and repos and offers the cron schedules for the PR watch and the status and queue sweeps. Includes the Pulls Home widget."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/pulls"
@@ -17,6 +17,16 @@ what changed in one line, run step 4's skill check and step 6's proof, and stop.
 say what is in place and do only the rest. Never ask again for what the config already answers, and keep every
 key already in it when you write it. Keep existing schedules, paused states, opted-out schedules and prep choices.
 An absent PR watch is intentional for manual prep. Never enable automatic prep to complete setup.
+
+- **Updating to 0.8:** no config migration. No Pulls script declares a Lucidos credential any more (the
+  engine refuses raw credentials to scripts): every script now gets each login's token from
+  `gh auth token --user <login>`, so check that `python3 data/scripts/pulls/pulls_config.py` prints `token ok`
+  for every login, and fix a login it can't find with `gh auth login` as in step 1. `github.credential` is now
+  ignored by the scripts; leave it in place or drop it, and keep any `github.proxy`. In-app Merge reads a
+  `merge_method` (`squash`, the default, `rebase` or `merge`) per repo or group and now also checks push access
+  and that the repo allows that method. A `require_ci: false` (top level or per group) lets an approved, clean
+  PR with no CI result reach Merge. Own PRs in a manual or automatic prep group get a Prep button in their
+  drawer. Offer `merge_method` and `require_ci` only if the user asks; never set them on their behalf.
 
 - **Updating to 0.7:** no config migration. Refresh to replace older snapshots with full-head check evidence.
   Custom job names can be listed in `ci_checks`. A required Actions workflow can be specified in
@@ -70,14 +80,12 @@ The scripts read GitHub with the `gh` CLI, pinned to each login's token. Check, 
   `gh auth login` in a terminal (with `GH_CONFIG_DIR=<dir>` for a second account), then check again. Never run
   `gh auth switch`: it re-points every script that shares the dir.
 
-Then make sure a Lucidos GitHub credential reaches the API: `lucidos credentials list` for one covering
-`https://api.github.com`. If there is none, use `request_credential` for a token, named **`github`** (the
-scripts can only receive a credential under that name), with base URLs `https://api.github.com` and
-`https://github.com` (the second covers clones). When every group uses the credential's account, set
-`github.credential` to `github` in the config; otherwise leave it unset and the scripts use `gh` alone. If the
-user wants live Activity or Merge inside Pulls, also make sure `data/config/apis.json` has a proxy for `https://api.github.com`
-authenticating with that credential (reuse one that exists), check it with `lucidos proxy <name> /user` (its
-`login` must be the user's), and record its name as `github.proxy`. Live Activity only reads GitHub
+The scripts never receive a Lucidos credential: they pass each login's `gh auth token` as `GH_TOKEN`, so
+leave `github.credential` unset. Only if the user wants live Activity or Merge inside Pulls, make sure a Lucidos
+GitHub credential covers `https://api.github.com` (`lucidos credentials list`; if there is none, use
+`request_credential` for a token with base URL `https://api.github.com`), that `data/config/apis.json` has a
+proxy for `https://api.github.com` authenticating with it (reuse one that exists), check it with
+`lucidos proxy <name> /user` (its `login` must be the user's), and record its name as `github.proxy`. Live Activity only reads GitHub
 through that proxy. Do not enable Merge for Activity. Use saved excerpts when no matching proxy exists.
 
 ## 2. Repos to watch
@@ -92,13 +100,13 @@ Ask which repos to watch, as `owner/repo`. For each:
 
 Group the repos by owner and login, one group per tab. Use distinct group ids and labels when
 multiple logins watch the same owner. For new groups offer manual prep (`prep: "manual"`,
-Prep and Re-prep in the drawer), automatic prep (`prep: true`, including own-PR prep on status refresh),
+Prep and Re-prep in the drawer, for review requests and the user's own PRs), automatic prep (`prep: true`, including own-PR prep on status refresh),
 or no prep (`prep: false`). Keep discovery at `search` unless list mode is needed. For custom CI, ask which
 check names and, optionally, which required GitHub Actions workflow filename to use. For the latter, explain
 that the existing GitHub identity needs read access to Actions. Never guess workflow names or widen grants.
 Also offer, briefly and only once, the opt-ins the schema describes: `any_repo` (show review requests from the owner's
-other repos, read-only), `auto_resolve_conflicts` per repo, `in_app_merge` (needs `github.proxy`; the merge is a
-squash), `shipped_lane`, `app_tagged`, teammates' logins for `team.reviewers`, and a browser app and profile
+other repos, read-only), `auto_resolve_conflicts` per repo, `in_app_merge` (needs `github.proxy`; it squashes unless
+the repo or group sets `merge_method` to `rebase` or `merge`, which must be a method the repo allows), `shipped_lane`, `app_tagged`, teammates' logins for `team.reviewers`, and a browser app and profile
 for Open PR (default: the system browser). Then write `artifacts/review-cockpit/config.json` with
 `lucidos data write`, and run `python3 data/scripts/pulls/pulls_config.py`. It must exit 0 and print
 `token ok` for every login; fix what it names before going on.

@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.dont_write_bytecode = True
 PLUGIN = Path(__file__).resolve().parents[2] / "pulls"
@@ -108,6 +108,35 @@ class Sweeps(unittest.TestCase):
                 self.assertTrue(emitted["manual"])
                 self.assertEqual(emitted["replaces_findings"], redo)
                 self.assertEqual(emitted["head_sha"], HEAD)
+
+    def test_manual_prep_of_my_own_pr_queues_a_lanes_pass_as_its_login(self):
+        spec = importlib.util.spec_from_file_location(
+            "manual_own", PLUGIN / "triggers/prep-a-pr-for-review-on-demand/scripts/run.py")
+        manual = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manual)
+        live = dict(number=1, state="open", merged=False, draft=False, title="Sample", html_url=sample()["url"],
+                    user=dict(login="viewer"), head=dict(sha=HEAD),
+                    base=dict(ref="main", repo=dict(full_name="example/client")))
+        lanes = Path(pulls_config.config_path()).with_name("no-lanes-yet.json")
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            r = MagicMock(returncode=0)
+            r.stdout = {("events", "query"): "[]", ("data", "path"): str(lanes)}.get(tuple(cmd[1:3]), "")
+            return r
+
+        payload = dict(own_pr=True, login="viewer", repo="example/client", pr=1, sha7=HEAD[:7],
+                       head_sha=HEAD, request_id="click-1")
+        with patch.dict(os.environ, TRIGGER_EVENT_PAYLOAD=json.dumps(payload)), \
+                patch.object(self.detect, "gh", return_value=json.dumps(live)) as gh, \
+                patch.object(manual.subprocess, "run", side_effect=run):
+            self.assertEqual(manual.main(), 0)
+        self.assertEqual(gh.call_args.args[1:], ("api", "repos/example/client/pulls/1"))
+        emitted = [json.loads(c[-1]) for c in calls if c[1:4] == ["events", "emit", "OwnPrPrepRequested"]]
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual((emitted[0]["login"], emitted[0]["head_sha"], emitted[0]["manual"]), ("viewer", HEAD, True))
+        self.assertNotIn("proxy", emitted[0])
 
     def test_shared_owner_keeps_automatic_actions_and_workflows_on_their_login(self):
         import auto_conflicts
