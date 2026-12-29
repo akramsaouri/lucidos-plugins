@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """After a resolver force-pushes, work out whether the human's own checkout of
 that branch is now stranded — and whether resetting it would lose anything.
 

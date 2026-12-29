@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Run the my-PRs status sweep on demand, from a button in the Pulls app.
 
 WHY THIS EXISTS. An iframe can't run `gh`. The Pulls app emits

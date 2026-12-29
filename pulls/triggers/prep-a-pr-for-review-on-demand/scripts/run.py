@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Queue the review-prep rail for one PR, on a click from the Pulls app.
 
 WHY THIS EXISTS
@@ -14,7 +13,8 @@ This is that button. The app emits `ReviewPrepManualRequested`, this script
 validates it and emits the real `ReviewPrepRequested` — the same event
 `detect.py` emits on its own schedule, so the ~40-min findings review picks it
 up unchanged.
-Nothing downstream can tell a manual queueing from a scheduled one, deliberately.
+Own PR clicks take a separate route to OwnPrPrepRequested for the lanes-only
+pass, using the same GitHub identity and live-head verification.
 
 WHY IT IS NOT THE APP EMITTING `ReviewPrepRequested` DIRECTLY
 -------------------------------------------------------------
@@ -93,6 +93,7 @@ is keyed on (repo, pr, sha7) and overwrites when the new run finishes, so the ol
 findings stay readable in the cockpit for the whole ~40 minutes instead of the card
 going blank the moment the redo starts.
 """
+import fcntl
 import json
 import os
 import re
@@ -109,6 +110,7 @@ sys.path.insert(0, os.path.normpath(
 import detect  # noqa: E402
 
 SHA_OK = re.compile(r"^[0-9a-f]{7,40}$")
+FULL_SHA_OK = re.compile(r"[0-9a-f]{40}")
 
 
 def die(msg, code=1):
@@ -128,7 +130,7 @@ def emit(event_type, payload):
         return False
 
 
-def refuse(reason, detail, *, repo=None, pr=None, sha7=None, url=None):
+def refuse(reason, detail, *, repo=None, pr=None, sha7=None, url=None, own=None):
     """Exit 0 without queueing, and SAY SO ON THE EVENT LOG.
 
     A benign refusal still has to be VISIBLE. This script used to `print()` and
@@ -149,6 +151,7 @@ def refuse(reason, detail, *, repo=None, pr=None, sha7=None, url=None):
         "summary": f"Review prep for {repo}#{pr} at {sha7} was not queued: {detail}",
         "repo": repo, "pr": pr, "sha": sha7, "sha7": sha7, "url": url,
         "reason": reason, "detail": detail,
+        **(own or {}),
     })
     print(f"review-prep-on-demand: {detail}")
     sys.exit(0)
@@ -209,11 +212,129 @@ def find_rail(full_name):
     return None, None
 
 
+def own_events(event_type):
+    """An unreadable event log cannot clear the duplicate-click guard."""
+    result = subprocess.run(
+        ["lucidos", "events", "query", "--type", event_type, "--limit", "200"],
+        capture_output=True, text=True, timeout=60, check=True)
+    rows = json.loads(result.stdout)
+    if isinstance(rows, dict):
+        rows = rows.get("events")
+    if not isinstance(rows, list):
+        raise ValueError("unreadable event log")
+    return rows
+
+
+def prep_own(payload, full, number, clicked_sha7):
+    login = payload.get("login")
+    context = {"own_pr": True, "full_repo": full, "login": login,
+               "request_id": payload.get("request_id")}
+
+    def reject(reason, detail):
+        refuse(reason, detail, repo=full, pr=number, sha7=clicked_sha7, own=context)
+
+    if (payload.get("own_pr") is not True or type(number) is not int or number <= 0
+            or not re.fullmatch(r"[0-9a-f]{7}", clicked_sha7)):
+        reject("invalid_request", "Refresh Pulls to get the current PR and head.")
+    clicked_head = payload.get("head_sha")
+    if clicked_head and (not isinstance(clicked_head, str) or not FULL_SHA_OK.fullmatch(clicked_head)
+                         or not clicked_head.startswith(clicked_sha7)):
+        reject("invalid_request", "Refresh Pulls to get the current PR head.")
+    if not isinstance(login, str) or not login:
+        reject("invalid_identity", "Refresh Pulls to get the configured GitHub identity.")
+    matches = [(rail, repo) for rail in detect.load_rails()
+               if rail["prep"] and rail["me"].lower() == login.lower()
+               for repo in rail["repos"] if f"{rail['org']}/{repo}".lower() == full.lower()]
+    if len(matches) != 1:
+        reject("repo_unavailable", f"{full} has no unique prep-enabled rail for {login}.")
+    rail, repo = matches[0]
+    folder, slug = rail["repos"][repo]
+    canonical = f"{rail['org']}/{repo}"
+
+    try:
+        # Serialize manual clicks through the event check and emit. The script's
+        # installed inode is shared by these runs and needs no writable lock file.
+        with open(__file__, "rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            out = detect.gh(rail, "api", f"repos/{canonical}/pulls/{number}")
+            pr = json.loads(out) if out else None
+            if not isinstance(pr, dict):
+                reject("lookup_failed", f"GitHub could not verify {canonical}#{number} as {login}.")
+            base = pr.get("base") or {}
+            actual_repo = (base.get("repo") or {}).get("full_name") or ""
+            if pr.get("number") != number or actual_repo.lower() != canonical.lower():
+                reject("wrong_repo", f"GitHub did not return {canonical}#{number}.")
+            if ((pr.get("user") or {}).get("login") or "").lower() != rail["me"].lower():
+                reject("not_own_pr", f"{canonical}#{number} is not authored by {login}.")
+            if pr.get("state") != "open" or pr.get("merged") or pr.get("draft") is not False:
+                reject("ineligible_pr", f"{canonical}#{number} must be open and ready for review.")
+            head = (pr.get("head") or {}).get("sha") or ""
+            if not FULL_SHA_OK.fullmatch(head) or not base.get("ref"):
+                reject("unreadable_head", f"GitHub did not return a usable head and base for {canonical}#{number}.")
+            sha7 = head[:7]
+
+            def latest(event_type):
+                for event in own_events(event_type):  # newest first
+                    p = event.get("payload") or {}
+                    if (p.get("own_pr") is True and p.get("repo_slug") == slug
+                            and (p.get("repo") or "").lower() in (repo.lower(), canonical.lower())
+                            and p.get("pr") == number and p.get("head_sha") == head):
+                        return event
+                return None
+
+            requested = latest("OwnPrPrepRequested")
+            if requested:
+                if context["request_id"] and requested["payload"].get("request_id") == context["request_id"]:
+                    reject("duplicate_click", f"Prep for {canonical}#{number} was already requested by this click.")
+                requested_at = detect.parse_ts(requested["created"])
+                if datetime.now(timezone.utc) - requested_at < timedelta(hours=detect.STALE_HOURS):
+                    produced = latest("PrPrepSkillsProduced")
+                    if not produced or detect.parse_ts(produced["created"]) <= requested_at:
+                        reject("already_in_flight", f"Prep is already queued for {canonical}#{number} at {sha7}.")
+
+            # Re-prep grants replacement only for the head shown on the button.
+            force = payload.get("force") is True and (clicked_head or clicked_sha7) in (head, sha7)
+            if not force:
+                rel = f"artifacts/review-cockpit/lanes/{slug}-{number}-{sha7}.json"
+                path = subprocess.run(["lucidos", "data", "path", rel],
+                                      capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+                if not path:
+                    raise ValueError("missing lanes artifact path")
+                try:
+                    os.stat(path)
+                except FileNotFoundError:
+                    pass
+                else:
+                    reject("lanes_exist", f"{canonical}#{number} already has lanes at {sha7}.")
+
+            if not emit("OwnPrPrepRequested", {
+                **context,
+                "summary": f"Own PR prep requested for {canonical}#{number} at {sha7} from Pulls",
+                "full_repo": canonical, "rail": rail["name"], "org": rail["org"], "repo": repo,
+                "folder": folder, "repo_slug": slug, "gh_config_dir": rail["gh_config_dir"],
+                "login": rail["me"], "credential": rail.get("credential"),
+                "pr": number, "sha": sha7, "head_sha": head, "clicked_sha7": clicked_sha7,
+                "base": base["ref"], "title": pr.get("title"), "url": pr.get("html_url"),
+                "manual": True, "retry": False,
+            }):
+                reject("emit_failed", f"Could not queue prep for {canonical}#{number}.")
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError, KeyError):
+        reject("verification_failed", f"Could not verify prep or check for duplicates for {canonical}#{number}.")
+    print(f"queued own PR prep for {canonical}#{number} at {sha7}")
+    return 0
+
+
 def main():
     raw = os.environ.get("TRIGGER_EVENT_PAYLOAD")
     if not raw:
         die("no TRIGGER_EVENT_PAYLOAD — this trigger only runs on an event")
     payload = json.loads(raw)
+
+    if "own_pr" in payload:
+        full = payload.get("repo")
+        clicked_sha7 = payload.get("sha7")
+        return prep_own(payload, full.strip() if isinstance(full, str) else "",
+                        payload.get("pr"), clicked_sha7.strip() if isinstance(clicked_sha7, str) else "")
 
     full = (payload.get("repo") or "").strip()
     number = payload.get("pr")
@@ -237,6 +358,12 @@ def main():
         # Same rule as the detector: a failed lookup is not "nothing to do".
         die(f"gh could not read {full}#{number} — not queueing on a failed lookup")
     pr = json.loads(meta)
+
+    if (pr.get("author") or "").lower() in {
+        login.lower() for login in rail.get("exclude_authors", [rail["me"]])
+    }:
+        refuse("own_pr", f"Open {full}#{number} under your own PRs to prep its lanes.",
+               repo=repo, pr=number, sha7=clicked_sha7, url=pr["url"])
 
     if pr.get("state") != "open":
         die(f"{full}#{number} is {pr.get('state')} — not queueing a review for it")

@@ -17,7 +17,9 @@ unlisted repo or a group with `prep: false`, a head that already has findings (u
 Re-prep asked to replace them), and a head with a review **genuinely running**: it checks
 the thread list for a live "Review prep - PRs" thread, because a request event proves an
 intention, never a state. **Every refusal emits `ReviewPrepRefused`** (`reason`, `detail`,
-same key), and the app drops its optimistic lock and shows the reason.
+same key), and the app drops its optimistic lock and shows the reason. My own PRs get their
+own Prep in the own-PR drawer, which queues the lanes-only pass instead: see
+`review-prep-rail` § Own PRs.
 
 ## The sweeps: `mine.py` and `queue.py`
 

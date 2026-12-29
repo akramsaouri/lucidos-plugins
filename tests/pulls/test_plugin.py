@@ -82,13 +82,12 @@ class TriggersTest(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as tmp:
                     py_compile.compile(path, cfile=os.path.join(tmp, "x.pyc"), doraise=True)
 
-    def test_each_entry_script_declares_the_github_credential(self):
-        # The engine hands a script a CRED_* only when the script's own file names it.
-        for rel in ("review-prep-work-prs/scripts/detect.py", "review-prep-work-prs/scripts/queue.py",
-                    "review-prep-work-prs/scripts/mine.py", "refresh-pr-status-on-demand/scripts/run.py",
-                    "prep-a-pr-for-review-on-demand/scripts/run.py",
-                    "resolve-pr-conflicts/scripts/run.py", "resolve-pr-conflicts/scripts/check_worktree.py"):
-            self.assertIn("# lucidos-credentials: CRED_GITHUB", read(os.path.join(TRIGGERS, rel)), rel)
+    def test_no_script_declares_a_credential(self):
+        # The engine refuses raw credentials to scripts: a `lucidos-credentials` header breaks the trigger.
+        # Scripts get their token from `gh auth token` through pulls_config.gh_env_for.
+        for path in plugin_files():
+            if path.endswith((".py", ".js", ".sh")):
+                self.assertNotIn("lucidos-credentials:", read(path), path)
 
 
 class NothingPersonalTest(unittest.TestCase):

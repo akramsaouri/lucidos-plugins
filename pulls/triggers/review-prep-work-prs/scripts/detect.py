@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Detect PRs that need review prep; emit one ReviewPrepRequested per PR head.
 
 This script is the *event source* for the review-prep rail. A cheap poll stands in

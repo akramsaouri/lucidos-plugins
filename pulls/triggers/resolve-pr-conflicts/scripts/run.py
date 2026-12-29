@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# lucidos-credentials: CRED_GITHUB
 """Spawn a coding agent to rebase a conflicted PR, on a click from the Pulls app.
 
 WHY THIS EXISTS

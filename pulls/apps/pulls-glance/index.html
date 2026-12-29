@@ -231,6 +231,14 @@
       ? 'passed' : 'none';
   }
 
+  /* Whether the head's CI lets it merge. A config with `require_ci: false` stamps
+   * the row with it, and then no CI result is no blocker; a failed or running
+   * run still is. */
+  function ciClear(row, requireCi = row.require_ci !== false) {
+    const ci = headCi(row);
+    return ci === 'passed' || (!requireCi && ci === 'none');
+  }
+
   function stepAgeDays(row, now) {
     const t = Date.parse(row.updated_at || row.pushed_at || row.created_at || '');
     return Number.isFinite(t) ? (now - t) / 86400000 : 0;
@@ -249,6 +257,8 @@
     if (row.draft) return st('draft', 'still being written');
     const m = normMergeable(row.mergeable);
     const ci = headCi(row);
+    const ciOk = ciClear(row);
+    const passed = ci === 'passed' ? ', CI passed' : '';
     if (m === 'CONFLICTING') return st('conflicts', `conflicts with ${row.base_ref || 'base'}`);
     if (ci === 'failed') return st('ci', 'CI failed on the head');
     const threads = row.unresolved_threads || (row.threads || []).length;
@@ -265,12 +275,12 @@
       const fb = row.feedback_unhandled || 0;
       if (fb) return st('feedback', `approved with ${plural(fb, 'unanswered comment')}, read before merging`);
       if (ci === 'running') return st('checks', 'approved, CI still running', 'ci');
-      if (m === 'MERGEABLE' && ci === 'passed') return st('merge', 'approved, GitHub says mergeable, CI passed');
+      if (m === 'MERGEABLE' && ciOk) return st('merge', `approved, GitHub says mergeable${passed}`);
       if (m === 'MERGEABLE' && workflowBound(row)
           && ['disabled_manually', 'disabled_inactivity'].includes(row.workflow.state)) {
         return st('ci_off', 'Approved · GitHub CI off', 'github');
       }
-      return st('verify', `approved, but ${verifyWhy(m, ci)}`, 'github');
+      return st('verify', `approved, but ${verifyWhy(m, ciOk ? 'passed' : ci)}`, 'github');
     }
     const waiting = row.waiting_on || [];
     if (waiting.length) {
@@ -282,10 +292,10 @@
     const unreviewed = !(row.approvals || []).length && !d;
     if (unreviewed && row.has_reviewers === false) {
       if (ci === 'running') return st('checks', 'CI still running', 'ci');
-      if (m === 'MERGEABLE' && ci === 'passed') {
-        return st('merge_unreviewed', 'nobody asked for review; mergeable, CI passed');
+      if (m === 'MERGEABLE' && ciOk) {
+        return st('merge_unreviewed', `nobody asked for review; mergeable${passed}`);
       }
-      return st('verify', verifyWhy(m, ci), 'github');
+      return st('verify', verifyWhy(m, ciOk ? 'passed' : ci), 'github');
     }
     return st('request', 'nobody has been asked to review');
   }
@@ -306,8 +316,8 @@
     const seen = !!q.my_review || /earlier head/i.test(q.requested_via || '');
     return seen ? st('rereview', 'you reviewed an earlier head') : st('review', 'review requested');
   }
-  function mergeVerified(p) {
-    return normMergeable(p.mergeable) === 'MERGEABLE' && headCi(p) === 'passed';
+  function mergeVerified(p, requireCi = p.require_ci !== false) {
+    return normMergeable(p.mergeable) === 'MERGEABLE' && ciClear(p, requireCi);
   }
 
   /* Even a stored Merge must have supporting evidence in the same row. */
