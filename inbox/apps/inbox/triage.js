@@ -8,8 +8,8 @@
  *   EmailTriageCompleted events                    run history + run_notes suggestions
  *   the workspace triggers                         each account's `Inbox triage — <Account>` cron trigger
  *   the engine's own files                         to warn when triage can't run (see engineGaps)
- *   artifacts/inbox/settings.json `retro`          the triage retro's switch and schedule (written here, see saveSettings)
- *   InboxTriageRetroCompleted events               the last retro's summary and rule suggestions
+ *   artifacts/inbox/settings.json `retro`          the triage retro's switch, schedule and auto-apply (written here, see saveSettings)
+ *   InboxTriageRetroCompleted events               the last retro's summary, the rules it applied and its suggestions
  * See knowhow/triage.md for the invariants. */
 (function () {
   'use strict';
@@ -62,6 +62,7 @@
     play: '<path d="M6 4l14 8-14 8z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
     bulb: '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
     up: '<path d="m18 15-6-6-6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
@@ -389,6 +390,8 @@
   /* ---------- triage retro ---------- */
   const retroOf = () => { const r = T.settings && T.settings.retro; return r && typeof r === 'object' ? r : {}; };
   const retroOn = () => retroOf().enabled === true;
+  /* Off unless exactly true, like `enabled`: an install from before the key existed never edits config.json. */
+  const retroAutoApply = () => retroOf().auto_apply === true;
   const retroSchedule = () => RETRO_SCHEDULES.find(x => x.value === (retroOf().schedule || RETRO_DEFAULT)) || null;
   /* The schedule check, by its script or its name: the user may have renamed it, or moved its evening. */
   const retroCheck = () => T.triggers.find(t => (t.cron_expressions || []).length &&
@@ -585,7 +588,7 @@
   }
 
   function retroHtml() {
-    const on = retroOn(), sched = retroSchedule(), check = retroCheck(), busy = !!retroRunning, last = T.retroRuns[0];
+    const on = retroOn(), auto = retroAutoApply(), sched = retroSchedule(), check = retroCheck(), busy = !!retroRunning, last = T.retroRuns[0];
     const bad = !!T.settingsErr;
     const current = retroOf().schedule || RETRO_DEFAULT;
     const opts = (sched ? RETRO_SCHEDULES : RETRO_SCHEDULES.concat([{ value: current, label: current }]))
@@ -593,9 +596,13 @@
     const intro = `<div class="tri-retro">
         <label class="tri-retro-switch">
           <span class="toggle-switch${bad ? ' toggle-switch-disabled' : ''}"><input type="checkbox" role="switch" data-t-retro-on${on ? ' checked' : ''}${bad ? ' disabled' : ''}><span class="toggle-slider"></span></span>
-          <span class="tri-retro-text"><b>Re-check what triage cleared</b><span>Goes back over the mail triage archived or trashed, brings back anything you’d want to see, and suggests rule changes. It never changes your rules.</span></span>
+          <span class="tri-retro-text"><b>Re-check what triage cleared</b><span>Goes back over the mail triage archived or trashed, brings back anything you’d want to see, and suggests rule changes. It changes your rules only when you allow it below.</span></span>
         </label>
         <label class="tri-retro-sched"><span>How often</span><select class="lucidos-select" data-t-retro-schedule${on && !bad ? '' : ' disabled'}>${opts}</select></label>
+        <label class="tri-retro-switch${on && !bad ? '' : ' is-off'}">
+          <span class="toggle-switch${on && !bad ? '' : ' toggle-switch-disabled'}"><input type="checkbox" role="switch" data-t-retro-auto${auto ? ' checked' : ''}${on && !bad ? '' : ' disabled'}><span class="toggle-slider"></span></span>
+          <span class="tri-retro-text"><b>Apply safe rule fixes automatically</b><span>Adds a narrow flag rule itself when it would have kept the missed mail and none of the mail triage rightly cleared. Anything else stays a suggestion, and a reply in the retro’s thread undoes an applied rule.</span></span>
+        </label>
       </div>`;
     let alert = '';
     if (bad) alert = `<div class="tri-engine" role="alert">${ic('alert')}<div><b>Can’t read the Retro setting.</b><div class="tri-engine-why">${esc(T.settingsErr)}</div></div></div>`;
@@ -612,7 +619,8 @@
     let lastHtml = '';
     if (last) {
       const p = last.payload || {};
-      const sugg = (Array.isArray(p.suggestions) ? p.suggestions : p.suggestions ? [p.suggestions] : []).map(x => typeof x === 'string' ? x : (x && (x.text || x.rule)) || '').filter(Boolean);
+      const lines = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => typeof x === 'string' ? x : (x && (x.text || x.rule)) || '').filter(Boolean);
+      const applied = lines(p.applied), sugg = lines(p.suggestions);
       const counts = [['reviewed', p.reviewed], ['restored', p.restored]].filter(([, v]) => typeof v === 'number')
         .map(([k, v]) => `<span class="label pill ${k === 'restored' && v ? 'label-warning' : 'label-neutral'} tri-count">${esc(k)} ${v}</span>`).join('');
       lastHtml = `<div class="tri-group">
@@ -621,7 +629,8 @@
             <div class="tri-run-sum">${esc(p.summary || '')}</div>
             ${counts ? `<div class="tri-pills">${counts}</div>` : ''}
           </div></div>
-          ${sugg.map(x => `<div class="tri-sugg">${ic('bulb')}<div><p>${esc(x)}</p></div></div>`).join('')}
+          ${applied.map(x => `<div class="tri-sugg tri-applied" data-t-retro-applied>${ic('check')}<div><p><span class="label pill label-success">Applied</span> ${esc(x)}</p></div></div>`).join('')}
+          ${sugg.map(x => `<div class="tri-sugg" data-t-retro-sugg>${ic('bulb')}<div><p>${esc(x)}</p></div></div>`).join('')}
         </div>`;
     }
     return section('Retro', null, on && sched ? sched.hint : 'Off', intro + alert + details + actions + lastHtml);
@@ -866,6 +875,9 @@
     if (t.matches && t.matches('[data-t-retro-schedule]')) {
       const x = RETRO_SCHEDULES.find(o => o.value === t.value);
       return setRetro({ schedule: t.value }, `Retro: ${x ? x.label.toLowerCase() : t.value}`);
+    }
+    if (t.matches && t.matches('[data-t-retro-auto]')) {
+      return setRetro({ auto_apply: t.checked }, t.checked ? 'Retro applies safe rule fixes itself' : 'Retro only suggests rule fixes');
     }
     const s = e.target.closest && e.target.closest('[data-t-clear]');
     if (!s) return;

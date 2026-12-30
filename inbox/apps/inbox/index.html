@@ -417,6 +417,10 @@
   .tri-retro-sched select { min-width: 11rem; }
   @media (max-width: 32rem) { .tri-retro-sched select { flex: 1; min-width: 0; } }
   .tri-retro-fix { margin-top: var(--space-xs); }
+  .tri-retro-switch.is-off { cursor: default; }
+  .tri-retro-switch.is-off .tri-retro-text b { color: var(--text-muted); }
+  .tri-applied .ic { color: var(--accent-green); }
+  .tri-applied .label { margin-inline-end: var(--space-xs); vertical-align: baseline; }
   .tri-pager {display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-sm); }
 
   @media (pointer: coarse) {

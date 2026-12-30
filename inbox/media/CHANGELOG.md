@@ -1,5 +1,19 @@
 # Inbox changelog
 
+## 1.4.0
+
+- **The retro can apply the clearly safe rule fixes itself.** A new "Apply safe rule fixes automatically" toggle in
+  the Triage pane's Retro section (`retro.auto_apply` in the settings, off unless you turn it on) lets the retro add
+  a rule to `config.json` when it passes a strict test: a `flag` action, one narrow `from` or `subject` condition,
+  inserted just above the rule that cleared the mail (or at the top for an AI clear), keeping at least one restored
+  mail and none of the mail triage rightly cleared in the last 30 days, and no identical rule already there. Every
+  other suggestion still waits for you, now with the reason it wasn't applied.
+- **Applied rules are labelled and undoable.** Each one carries a `_comment` saying the retro added it, when and
+  why. The retro's reply lists them as `A1`, `A2`, …; reply "revert A1" in its thread to remove exactly that rule.
+  The Retro section shows the last retro's applied rules apart from its suggestions.
+- Setup asks about auto-apply alongside the retro's schedule on a fresh install (default off). Existing installs
+  keep the retro as it was.
+
 ## 1.3.0
 
 - **IMAP accounts work again on current engines.** Engines no longer hand stored credentials to scripts, so

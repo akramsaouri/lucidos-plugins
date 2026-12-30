@@ -306,6 +306,26 @@ class WiringTest(unittest.TestCase):
         self.assertIn("Never edit config.json", intent)
         self.assertIn("ask_user_question", intent)
 
+    def test_auto_apply_is_opt_in_and_strict(self):
+        intent, knowhow = read(INTENT), read(KNOWHOW)
+        # The intent only edits config.json behind the setting and the knowhow's test.
+        self.assertIn("unless\n   `retro.auto_apply` is on and the suggestion passes the knowhow's auto-apply test", intent)
+        self.assertIn("applied, suggestions}", intent)
+        self.assertIn("unless `retro.auto_apply` is on and the suggestion\npasses the auto-apply test", knowhow)
+        test = knowhow[knowhow.index("### The auto-apply test"):knowhow.index("### Applying")]
+        for must in ("**The action is `flag`.**", "Never `body`", "**A pure insert.**", "**zero** `fine` mails",
+                     "**No duplicate.**"):
+            self.assertIn(must, test)
+        self.assertIn("Auto-applied by triage retro on <YYYY-MM-DD>", knowhow)
+        self.assertIn("reply 'revert A1' to undo", knowhow)
+        self.assertIn('"applied": [', knowhow)
+        self.assertIn("off unless it is `true`, so a settings file without it behaves as before", knowhow)
+        # The shipped trigger no longer tells the retro never to touch the rules.
+        self.assertNotIn("Don't change the rules yourself", read(TRIGGER))
+        step = self.setup[self.setup.index("11. **Ask whether to turn on the triage retro"):]
+        self.assertIn('"auto_apply": true|false', step)
+        self.assertIn("Default off", step)
+
     def test_every_script_the_retro_runs_ships(self):
         paths = set(re.findall(r"data/(scripts/\S+?\.py)", read(KNOWHOW)))
         paths |= set(re.findall(r"`(scripts/inbox-triage/\S+?\.py)`", read(KNOWHOW)))

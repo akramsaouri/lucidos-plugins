@@ -438,6 +438,10 @@ test('the Retro section is off by default: nothing to run, no schedule to pick',
     assert.ok(app.$('[data-t-retro-run]').disabled);
     assert.equal(app.$('[data-t-retro-schedule]').value, 'twice-weekly');
     assert.match(app.$('#triage').textContent, /Re-check what triage cleared/);
+    /* Auto-apply is off when the key is absent, and can't be flipped while the retro itself is off. */
+    assert.equal(app.$('[data-t-retro-auto]').checked, false);
+    assert.ok(app.$('[data-t-retro-auto]').disabled);
+    assert.match(app.$('#triage').textContent, /Apply safe rule fixes automatically/);
     /* Only the All accounts view carries it: the retro covers every account at once. */
     await app.openTriage('work');
     assert.equal(app.$('#triage [data-t-retro-on]'), null);
@@ -450,12 +454,13 @@ test('turning the retro on writes the setting, keeps every other key, and adds t
     change(app, await openAll(app), true);
     const [w1] = await app.until(() => app.writes(SETTINGS_PATH).length === 1 && app.writes(SETTINGS_PATH), 'settings write');
     const st = JSON.parse(w1.content);
-    assert.deepEqual(st.retro, { enabled: true, schedule: 'twice-weekly' });
+    assert.deepEqual(st.retro, { enabled: true, schedule: 'twice-weekly' }, 'no auto_apply key until the user sets one');
     assert.deepEqual(st.accounts, JSON.parse(SETTINGS).accounts);
     const [made] = await app.until(() => app.calls.filter(c => c.kind === 'triggers.create').length && app.calls.filter(c => c.kind === 'triggers.create'), 'check created');
     assert.deepEqual(made.def, { name: RETRO_CHECK.name, cron_expressions: ['0 0 20 * * *'], run: { type: 'script', path: 'scripts/inbox-triage/retro_tick.py' } });
     await app.until(() => !app.$('[data-t-retro-run]').disabled, 'Retro now enabled');
     assert.ok(!app.$('[data-t-retro-schedule]').disabled);
+    assert.ok(!app.$('[data-t-retro-auto]').disabled, 'auto-apply can be set once the retro is on');
     assert.equal(app.$('[data-t-retro-fix]'), null, 'no warning once the check exists');
     assert.match(app.$('#triage').textContent, /Wednesday and Sunday evenings/);
     assert.equal(app.writes().length, 0, 'config.json untouched');
@@ -478,6 +483,39 @@ test('with the check in place, the switch and the schedule only write the settin
     assert.equal(off, withRetro({ enabled: false, schedule: 'weekly' }), 'written in the file\'s own style');
     assert.equal(app.calls.filter(c => c.kind === 'triggers.create' || c.kind === 'triggers.update').length, 0, 'no trigger touched');
     await app.until(() => app.$('[data-t-retro-run]').disabled, 'Retro now off');
+  } finally { await app.close(); }
+});
+
+test('the auto-apply toggle writes retro.auto_apply, keeps every other key and the file\'s style', async () => {
+  const app = await boot({ files: { [SETTINGS_PATH]: withRetro({ enabled: true, schedule: 'weekly' }) }, triggers: t => t.concat([RETRO_CHECK]) });
+  try {
+    await openAll(app);
+    const auto = app.$('[data-t-retro-auto]');
+    assert.equal(auto.checked, false);
+    assert.ok(!auto.disabled);
+    change(app, auto, true);
+    await app.until(() => app.writes(SETTINGS_PATH).length === 1, 'auto-apply on');
+    const on = app.writes(SETTINGS_PATH)[0].content;
+    assert.equal(on, withRetro({ enabled: true, schedule: 'weekly', auto_apply: true }), 'only auto_apply changed, in the file\'s own style');
+    await app.until(() => app.$('[data-t-retro-auto]').checked, 'the toggle shows on');
+    change(app, app.$('[data-t-retro-auto]'), false);
+    await app.until(() => app.writes(SETTINGS_PATH).length === 2, 'auto-apply off');
+    assert.deepEqual(JSON.parse(app.writes(SETTINGS_PATH)[1].content).retro, { enabled: true, schedule: 'weekly', auto_apply: false });
+    assert.equal(app.writes().length, 0, 'config.json untouched');
+    assert.equal(app.calls.filter(c => c.kind === 'triggers.create' || c.kind === 'triggers.update').length, 0, 'no trigger touched');
+  } finally { await app.close(); }
+});
+
+test('turning the retro off keeps auto-apply as it was, but disables the toggle', async () => {
+  const app = await boot({ files: { [SETTINGS_PATH]: withRetro({ enabled: true, schedule: 'twice-weekly', auto_apply: true }) }, triggers: t => t.concat([RETRO_CHECK]) });
+  try {
+    await openAll(app);
+    assert.equal(app.$('[data-t-retro-auto]').checked, true);
+    change(app, app.$('[data-t-retro-on]'), false);
+    await app.until(() => app.writes(SETTINGS_PATH).length === 1, 'off write');
+    assert.deepEqual(JSON.parse(app.writes(SETTINGS_PATH)[0].content).retro, { enabled: false, schedule: 'twice-weekly', auto_apply: true });
+    await app.until(() => app.$('[data-t-retro-auto]').disabled, 'toggle disabled');
+    assert.equal(app.$('[data-t-retro-auto]').checked, true);
   } finally { await app.close(); }
 });
 
@@ -533,6 +571,26 @@ test('the last retro shows its summary, counts and rule suggestions', async () =
     assert.match(text, /reviewed 12/);
     assert.match(text, /restored 1/);
     assert.match(text, /flag from contains billing@example\.com/);
+    assert.equal([...app.w.document.querySelectorAll('[data-t-retro-applied]')].length, 0, 'nothing marked applied without an applied list');
+  } finally { await app.close(); }
+});
+
+test('the last retro shows its applied rules, labelled as applied, apart from the suggestions', async () => {
+  const retroEvents = [{ id: 'r1', created: new Date().toISOString(), payload: {
+    summary: 'Reviewed 12 cleared mails, restored 2. Applied 1 rule.', reviewed: 12, restored: 2,
+    per_account: { 'Gmail - Work': { reviewed: 12, restored: 2 } },
+    applied: ['Work: flag from contains billing@example.com, at position 2'],
+    suggestions: ['Work: notify subject contains "new sign-in", at position 1 (notify action)'] } }];
+  const app = await boot({ files: { [SETTINGS_PATH]: withRetro({ enabled: true, auto_apply: true }) }, triggers: t => t.concat([RETRO_CHECK]), retroEvents });
+  try {
+    await openAll(app);
+    const applied = [...app.w.document.querySelectorAll('[data-t-retro-applied]')], sugg = [...app.w.document.querySelectorAll('[data-t-retro-sugg]')];
+    assert.equal(applied.length, 1);
+    assert.match(applied[0].textContent, /^\s*Applied\s+Work: flag from contains billing@example\.com, at position 2/);
+    assert.equal(sugg.length, 1);
+    assert.match(sugg[0].textContent, /notify subject contains "new sign-in"/);
+    assert.doesNotMatch(sugg[0].textContent, /Applied/);
+    assert.ok(applied[0].compareDocumentPosition(sugg[0]) & app.w.Node.DOCUMENT_POSITION_FOLLOWING, 'applied rules come first');
   } finally { await app.close(); }
 });
 

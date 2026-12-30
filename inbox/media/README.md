@@ -30,8 +30,9 @@ fresh and run its setup. Inbox no longer knows about Email Triage.
 - **Folders and labels** in the sidebar, opening in the same list.
 - **A retro that catches triage's mistakes**: twice a week by default, it goes back over the mail triage
   archived or trashed, brings back anything you'd want to see, unread and with the reason, and suggests rule
-  changes in its own thread. It never changes your rules. Switch it on or off, or pick how often, in the Triage
-  pane.
+  changes in its own thread. It never changes your rules unless you let it apply the clearly safe fixes (a
+  narrow flag rule that keeps none of the mail it rightly cleared), and each of those can be undone with a reply.
+  Switch it on or off, pick how often, or turn on auto-apply in the Triage pane.
 - **Triage controls**: each account has a **Triage** entry with its health and next run, Pause / Resume,
   **Triage now**, the rule editor, suggestions from runs and run history. An **All accounts** strip pauses or
   runs every account at once.
