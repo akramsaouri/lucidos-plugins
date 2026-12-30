@@ -33,6 +33,7 @@ the ask, and decide. The bodies travel with the row so the app can show what
 was asked without a trip to GitHub.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -1021,7 +1022,7 @@ def _sniff(b):
     return None
 
 
-def cache_avatars(logins):
+def cache_avatars(logins, groups=()):
     """Download each face once so the app can render it same-origin.
 
     WHY CACHE RATHER THAN LINK. An <img> pointed at githubusercontent is an
@@ -1036,40 +1037,94 @@ def cache_avatars(logins):
     and the app falls back to the name in text, so a broken avatar can never
     break a sweep. That is why the whole body is wrapped rather than allowed to
     raise: this is decoration hanging off a job that reports PR status.
+
+    GROUP LOGOS RIDE THE SAME TRIP. `groups` are the normalised config groups.
+    A group with an https `logo` gets that image cached under `logos` (keyed by
+    the URL, so the app needs no group-id logic to find it). A group with no
+    usable logo gets its owner's avatar under `owners`, the tab's default. A
+    workspace path or `logo: false` needs nothing fetched. A remote logo must be
+    PNG, JPEG, GIF or WebP: an SVG fetched from elsewhere and served from the
+    workspace origin could carry script, so only a local SVG path is allowed.
     """
+    def fetch(url, label):
+        """The response bytes, or None (reason on stderr)."""
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "lucidos-pulls"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read(1_000_001)
+        except Exception as e:
+            print(f"avatar {label}: {type(e).__name__}", file=sys.stderr)
+            return None
+        # A cut-off image still sniffs as one and then fails to draw, so an
+        # oversized one is refused (falling back to the owner) rather than
+        # cached truncated.
+        if len(data) > 1_000_000:
+            print(f"avatar {label}: over 1 MB, skipped", file=sys.stderr)
+            return None
+        return data
+
+    def store(data, name, label):
+        """The cached workspace path, or None (reason on stderr)."""
+        ext = _sniff(data)
+        if not ext:
+            print(f"avatar {label}: not an image, skipped", file=sys.stderr)
+            return None
+        path = f"{AVATAR_DIR}/{name}.{ext}"
+        try:
+            w = subprocess.run(["lucidos", "data", "write", path, "--from", "-"],
+                               input=data, capture_output=True, timeout=60)
+        except Exception as e:
+            print(f"avatar {label}: {type(e).__name__}", file=sys.stderr)
+            return None
+        if w.returncode != 0:
+            print(f"avatar {label}: write failed", file=sys.stderr)
+            return None
+        return path
+
+    faces = {}   # lowercased login or owner -> cached path, one download each
+    def face(name):
+        key = name.lower()
+        if key not in faces:
+            data = fetch(f"https://github.com/{name}.png?size=80", name)
+            faces[key] = store(data, key, name) if data else None
+        return faces[key]
+
     index = {}
     for login in sorted({str(x).strip() for x in logins if x}):
-        key = login.lower()
-        try:
-            req = urllib.request.Request(
-                f"https://github.com/{login}.png?size=80",
-                headers={"User-Agent": "lucidos-pulls"},
-            )
-            with urllib.request.urlopen(req, timeout=20) as r:
-                data = r.read(1_000_000)
-            ext = _sniff(data)
-            if not ext:
-                print(f"avatar {login}: not an image, skipped", file=sys.stderr)
-                continue
-            w = subprocess.run(
-                ["lucidos", "data", "write", f"{AVATAR_DIR}/{key}.{ext}", "--from", "-"],
-                input=data, capture_output=True, timeout=60,
-            )
-            if w.returncode != 0:
-                print(f"avatar {login}: write failed", file=sys.stderr)
-                continue
-            index[key] = f"{AVATAR_DIR}/{key}.{ext}"
-        except Exception as e:
-            print(f"avatar {login}: {type(e).__name__}", file=sys.stderr)
+        if face(login):
+            index[login.lower()] = faces[login.lower()]
 
-    if not index:
+    owners, logos = {}, {}
+    for g in groups:
+        given = g.get("logo")
+        if isinstance(given, str) and given.lower().startswith("https://"):
+            if given not in logos:
+                name = "logo-" + hashlib.sha1(given.encode()).hexdigest()[:12]
+                data = fetch(given, given)
+                path = store(data, name, given) if data else None
+                if path:
+                    logos[given] = path
+            if given in logos:
+                continue
+            # A logo that couldn't be fetched falls back to the owner's avatar.
+        elif given is not None:
+            continue   # a workspace path or `false`: nothing to fetch
+        owner = str(g.get("owner") or "").strip()
+        if owner and face(owner):
+            owners[owner.lower()] = faces[owner.lower()]
+
+    if not (index or owners or logos):
         return 0
     doc = {
         "schema": "review-cockpit/avatars/v1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "note": ("login (lowercased) -> workspace path. Extension is sniffed "
-                 "from magic bytes: the .png URL serves JPEG."),
+                 "from magic bytes: the .png URL serves JPEG. `owners`: GitHub "
+                 "owner (lowercased) -> avatar, the default tab logo. `logos`: "
+                 "a group's https logo URL -> its cached copy."),
         "avatars": index,
+        "owners": owners,
+        "logos": logos,
     }
     subprocess.run(["lucidos", "data", "write", AVATAR_INDEX, "--from", "-"],
                    input=json.dumps(doc, indent=2), capture_output=True, text=True, timeout=60)
@@ -1205,7 +1260,7 @@ def main():
             pass   # rail not swept yet; its authors get a face next time
         except Exception as e:   # noqa: BLE001 — avatars are decoration, but say why
             print(f"avatars: could not read {rel}: {e}", file=sys.stderr)
-    n = cache_avatars(faces)
+    n = cache_avatars(faces, [g for ident in IDENTITIES for g in ident["group_cfgs"]])
 
     print(f"{len(prs)} PRs, {doc['counts']['on_me']} on me"
           + (f", {len(ships)} shipped/{SHIPPED_WINDOW_DAYS}d" if ships else "")

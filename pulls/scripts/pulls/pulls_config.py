@@ -80,6 +80,27 @@ def load(path=None):
     return cfg
 
 
+def logo(value):
+    """A group's `logo`: an https URL, a workspace path, False (no logo) or None
+    (unset or unusable, so the tab falls back to the owner's avatar).
+
+    Lenient on purpose: a logo is decoration on a tab, so a bad one must never
+    stop a sweep. `python pulls_config.py` names an unusable one instead. The
+    app applies the same rule (wsLogoSrc in index.html).
+    """
+    if value is False:
+        return False
+    if not isinstance(value, str):
+        return None
+    v = value.strip()
+    if v.lower().startswith("https://"):
+        return v
+    if (not v or v.startswith(("/", "~")) or "\\" in v or ":" in v
+            or ".." in v.split("/")):
+        return None
+    return v
+
+
 def _slug(s):
     return re.sub(r"[^a-z0-9-]+", "-", str(s).lower()).strip("-")
 
@@ -163,6 +184,7 @@ def normalise(raw):
                            else raw.get("require_ci")) is not False,
             "shipped_lane": bool(g.get("shipped_lane", False)),
             "app_tagged": bool(g.get("app_tagged", False)),
+            "logo": logo(g.get("logo")),
         })
     if not groups:
         raise ConfigError(f"{REL_CONFIG} watches no repos: add a group with at least one repo")
@@ -407,7 +429,18 @@ if __name__ == "__main__":
         ok = token_for(ident["login"], ident["gh_config_dir"], ident["credential"])
         print(f"{ident['login']}: {'token ok' if ok else 'NO TOKEN'} for {', '.join(ident['owners'])}")
         bad += not ok
-    for g in c["groups"]:
+    raw_logos = {}
+    try:
+        with open(config_path()) as f:
+            raw_logos = {i: g.get("logo") for i, g in enumerate(json.load(f).get("groups") or [])}
+    except (OSError, ValueError):
+        pass
+    for i, g in enumerate(c["groups"]):
         names = ", ".join(r["full"] for r in g["repos"]) or "(none listed)"
         print(f"[{g['id']}] {names}{' + any repo of ' + g['owner'] if g['any_repo'] else ''}")
+        given = raw_logos.get(i)
+        if given not in (None, False) and g["logo"] is None:
+            # Not fatal: the tab shows the owner's avatar instead.
+            print(f"[{g['id']}] logo {given!r} is not an https URL or a workspace path; "
+                  "using the owner's avatar", file=sys.stderr)
     sys.exit(1 if bad else 0)

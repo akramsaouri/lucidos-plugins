@@ -211,6 +211,18 @@ GitHub.
   `PrStatusRefreshRequested`): the pulls-glance widget only sees the flag through the
   sweep's per-row stamp, and the board re-reads config on a sweep. A Merge tap in between
   re-reads it and refuses.
+- **Stacked PRs (since 2026-12-30):** the plain `PUT …/pulls/<n>/merge` refuses a stacked PR
+  ("Merging stacked PRs via this endpoint is not supported"). The pre-flight reads
+  `GET /repos/<o>/<r>/stacks?pull_request=<n>` (API version 2026-03-10). `200 []` means not
+  stacked, and any other unexpected answer refuses. The PR below is found by branch name, not
+  list position. Merges go bottom-up only: Pulls refuses if the PR below isn't merged or
+  GitHub hasn't retargeted this one yet. A stacked PR merges through
+  `PUT …/pulls/<n>/merge-async` with `merge_action: direct_merge`, keeping the same method,
+  SHA pin and title. Pulls then polls `GET …/merge-async/{uuid}` every 2s for about a minute.
+  Only `merged` counts as Merged, `enqueued` shows "Queued, not merged yet", and a timeout
+  makes Pulls re-read the PR. Untested against a real merge: merge-queue repos, auto-retarget
+  of the next PR, and what `details.sha` points to. Update this note after the first real
+  stacked merge.
 - **Quirks:** every call sends a `User-Agent` (without one GitHub answers 403 "Request
   forbidden by administrative rules"); merging an already-merged PR answers 200, so the
   pre-flight stops on `merged: true` before any PUT; a lost PUT may still have merged, so the

@@ -233,7 +233,8 @@ async function test({p=row,user='viewer',state='active',latest=run,checks=[check
                      live=pr,confirm=true,expected=0,step='merge',policy=ws,
                      reload=()=>policy,confirmed=+(!confirm || expected>0)}={}) {
   current=policy; update=reload;
-  answers=[{login:user}, {permissions:{push:true},allow_squash_merge:true}, live, {id:1,path:'.github/workflows/build.yml',state},
+  // [] answers the stack read (GET /stacks?pull_request=): not in a stack.
+  answers=[{login:user}, {permissions:{push:true},allow_squash_merge:true}, live, [], {id:1,path:'.github/workflows/build.yml',state},
     {total_count:1,workflow_runs:[latest]}, {total_count:checks.length,check_runs:checks},reviews,{merged:true}];
   writes=[]; confirms=0; ok=confirm; MERGING.clear();
   await requestMerge({...p,next:{step}});

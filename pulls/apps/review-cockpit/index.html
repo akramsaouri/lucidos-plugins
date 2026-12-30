@@ -1479,6 +1479,13 @@
       .ws-pills { margin-top: var(--space-md); }
       .ws-pills .pill-bar-btn .ctr { margin-left: 0.25rem; line-height: 1rem; }
       .ws-pills .pill-bar-btn.active .ctr { color: inherit; }
+      /* The group's logo before its label. Em-sized so it tracks the tab's
+         text at every UI scale; the tile behind it shows only while loading
+         or through a transparent logo. */
+      .ws-pills .ws-logo { width: 1.25em; height: 1.25em; flex: none; display: inline-block;
+                           border-radius: var(--radius-sm); object-fit: cover;
+                           background: var(--bg-tertiary); margin-right: 0.375em;
+                           vertical-align: -0.25em; }
       .home-search { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-md); }
       .home-search .search { max-width: none; }
 
@@ -1639,6 +1646,8 @@ let QUEUE = null;  // review-queue/v1 snapshot, or null when it has never run
 let BRIEFS = [];   // merge-briefs/v1 — merges by someone else, newest first
 let SHIPPED = null; // shipped/v1 window — MY merges, or null when never swept
 let AVATARS = {};  // login (lowercased) -> cached avatar path; {} = show names only
+let OWNER_FACES = {};  // GitHub owner (lowercased) -> cached avatar path, the default tab logo
+let LOGOS = {};  // a group's https `logo` URL -> its cached copy
 let TRIAGE = { version: 4, prs: {} };
 let OPEN = new Set(); // locKeys whose detail panel is expanded (survives re-render)
 let OPEN_LOC = new Set(); // locKeys whose FOLDED SIBLINGS are expanded (see clusterByLoc)
@@ -2012,10 +2021,46 @@ async function loadShipped() {
 async function loadAvatars() {
   try {
     const d = JSON.parse(await lucidos.data.read(AVATARS_PATH));
-    AVATARS = d.schema === 'review-cockpit/avatars/v1' ? (d.avatars || {}) : {};
+    const ok = d.schema === 'review-cockpit/avatars/v1';
+    AVATARS = ok ? (d.avatars || {}) : {};
+    OWNER_FACES = ok ? (d.owners || {}) : {};
+    LOGOS = ok ? (d.logos || {}) : {};
   } catch (e) {
     AVATARS = {};   // never cached, or unreadable — rows just show names
+    OWNER_FACES = {};
+    LOGOS = {};
   }
+}
+
+/* The workspace path of a tab's logo, or null for a text-only tab.
+ *
+ * `logo` in the group config is a workspace path (drawn as is), an https URL
+ * (drawn from the copy mine.py caches, never fetched from inside the app, for
+ * the same reasons faces are cached), or `false` (no logo at all). Unset, or
+ * a value that is neither, falls back to the owner's GitHub avatar, which
+ * mine.py also caches. Same rule as pulls_config.logo(). */
+function wsLogoSrc(w) {
+  const given = w?.logo;
+  if (given === false) return null;
+  if (typeof given === 'string') {
+    const v = given.trim();
+    if (/^https:\/\//i.test(v)) {
+      if (LOGOS[v]) return LOGOS[v];
+    } else if (v && !/^[/~]/.test(v) && !/[\\:]/.test(v) && !v.split('/').includes('..')) {
+      return v;
+    }
+  }
+  return OWNER_FACES[String(w?.org || '').toLowerCase()] || null;
+}
+
+/* The tab's logo, decorative: the label beside it already reads, so alt is
+ * empty and it is hidden from the accessibility tree. A file that 404s removes
+ * itself, leaving exactly the text-only tab. */
+function wsLogoHtml(w) {
+  const src = wsLogoSrc(w);
+  if (!src) return '';
+  return `<img class="ws-logo" src="${esc(lucidos.data.url(src))}" alt="" aria-hidden="true"
+    decoding="async" onerror="this.remove()">`;
 }
 
 /* A face beside the name, never instead of it.
@@ -2586,8 +2631,8 @@ function mergeMethodLabel(p) {
   return Object.hasOwn(MERGE_METHODS, method) ? MERGE_METHODS[method].label : 'Merge';
 }
 
-/* A refusal: the words for the toast, how loud, and whether the board's
- * reading is now out of date. */
+/* A refusal: the words for the toast (shown under a bold "Not merged"), how
+ * loud, and whether the board's reading is now out of date. */
 class MergeStop extends Error {
   constructor(message, { tone = 'warning', refresh = false, merged = false } = {}) {
     super(message);
@@ -2596,6 +2641,57 @@ class MergeStop extends Error {
     /* Already merged: not a refusal to undo but a state to show. */
     this.merged = merged;
   }
+}
+
+/* GitHub native stacks (GA 2026-10-06) live behind API version 2026-03-10: the
+ * stack read and the asynchronous merge both send it. The plain PUT …/merge
+ * answers a stacked PR with "Merging stacked PRs via this endpoint is not
+ * supported", so a stacked PR goes through PUT …/merge-async instead, which
+ * merges every open PR below it too. That is why the pre-flight only lets the
+ * LOWEST unmerged PR of a stack through: anything above it would merge PRs the
+ * confirm never named and the pre-flight never checked. */
+const STACK_API = { 'X-GitHub-Api-Version': '2026-03-10' };
+/* The async merge is polled this often, this many times (~1 min), then the
+ * outcome is left to the sweep rather than guessed. */
+const MERGE_POLL_MS = 2000;
+const MERGE_POLL_TRIES = 30;
+
+/* The PR's stack, or null when it isn't in one. A PR outside any stack reads
+ * as 200 [] (also on repos that never used stacks), so any other answer is a
+ * read failure and refuses. GitHub doesn't document the order of
+ * `pull_requests`, so the PR below is found by branch, never by position: in a
+ * stack each PR's base is the head branch of the PR under it, and the lowest
+ * open one targets the stack's base (trunk). */
+async function stackPlace(ws, p, pr) {
+  const res = await ghCall(ws, `/repos/${p.repo}/stacks?pull_request=${p.number}`, { headers: STACK_API });
+  if (res.status < 200 || res.status >= 300 || !Array.isArray(res.body)) {
+    throw new MergeStop(`Couldn't read whether #${p.number} is in a stack: ${ghSaid(res)}.`, { tone: 'error' });
+  }
+  const stacks = res.body.filter(s => Array.isArray(s?.pull_requests)
+    && s.pull_requests.some(e => e?.number === p.number));
+  if (!stacks.length) return null;
+  const url = rowPrUrl(p);
+  const onGitHub = url ? ` Merge it on GitHub: ${url}` : ' Merge it on GitHub.';
+  if (stacks.length > 1) throw new MergeStop(`#${p.number} shows up in more than one stack.${onGitHub}`);
+  const stack = stacks[0];
+  const trunk = stack.base?.ref;
+  const at = pr.base?.ref;
+  if (!trunk || !at) {
+    throw new MergeStop(`Couldn't tell where #${p.number} sits in stack #${stack.number}.${onGitHub}`);
+  }
+  if (at !== trunk) {
+    const below = stack.pull_requests.find(e => e?.number !== p.number && e?.head?.ref === at);
+    if (!below) {
+      throw new MergeStop(`#${p.number} targets ${at}, which no PR in stack #${stack.number} owns.${onGitHub}`);
+    }
+    if (!below.merged_at) {
+      throw new MergeStop(`#${below.number} sits below #${p.number} in stack #${stack.number} and isn't merged yet. `
+        + `Stacks merge bottom-up: merge #${below.number} first.`);
+    }
+    throw new MergeStop(`#${below.number} is merged, but #${p.number} still targets its branch. `
+      + 'Wait for GitHub to retarget it, then try again.', { refresh: true });
+  }
+  return { number: stack.number, size: stack.pull_requests.length };
 }
 
 async function ghCall(ws, path, init = {}) {
@@ -2618,7 +2714,7 @@ function ghSaid(res) {
 async function ghRead(ws, path, what = 'the PR') {
   const res = await ghCall(ws, path);
   if (res.status < 200 || res.status >= 300) {
-    throw new MergeStop(`Not merged — couldn't read ${what} from GitHub: ${ghSaid(res)}.`, { tone: 'error' });
+    throw new MergeStop(`Couldn't read ${what} from GitHub: ${ghSaid(res)}.`, { tone: 'error' });
   }
   return res.body;
 }
@@ -2651,34 +2747,34 @@ function canMergeHere(p, ws = wsMeta(workspaceOf(p))) {
  * thing that is not true. */
 async function mergePreflight(p, ws) {
   if (!canMergeHere(p, ws)) {
-    throw new MergeStop('Not merged — repository or review settings changed. Refresh Pulls.', { refresh: true });
+    throw new MergeStop('Repository or review settings changed. Refresh Pulls.', { refresh: true });
   }
   const base = `/repos/${p.repo}`;
   const account = await ghRead(ws, '/user');
   if (!ws.who || account?.login?.toLowerCase() !== ws.who.toLowerCase()) {
-    throw new MergeStop('Not merged — the proxy is signed in to a different GitHub account.');
+    throw new MergeStop('The proxy is signed in to a different GitHub account.');
   }
   const method = mergeMethodFor(p, ws);
   const how = Object.hasOwn(MERGE_METHODS, method) ? MERGE_METHODS[method] : null;
   if (!how) {
-    throw new MergeStop(`Not merged — merge_method "${method}" for ${p.repo} in Pulls settings isn't squash, rebase or merge.`);
+    throw new MergeStop(`The merge_method "${method}" for ${p.repo} in Pulls settings isn't squash, rebase or merge.`);
   }
   /* The repo's own settings, read live. A missing field is not a yes: GitHub
    * leaves these out for an account it won't tell, and that is refused too. */
   const repo = await ghRead(ws, base, p.repo);
   if (repo?.permissions?.push !== true) {
-    throw new MergeStop(`Not merged — ${account.login} can't push to ${p.repo}.`);
+    throw new MergeStop(`${account.login} can't push to ${p.repo}.`);
   }
   if (repo[how.allow] !== true) {
-    throw new MergeStop(`Not merged — ${p.repo} doesn't allow "${how.label}"; set merge_method to one it allows.`);
+    throw new MergeStop(`${p.repo} doesn't allow "${how.label}"; set merge_method to one it allows.`);
   }
   const readPr = () => ghRead(ws, `${base}/pulls/${p.number}`);
   const vet = pr => {
     if (pr.merged) throw new MergeStop('Already merged', { tone: 'info', refresh: true, merged: true });
-    if (pr.state !== 'open') throw new MergeStop(`Not merged — #${p.number} is closed.`, { refresh: true });
-    if (pr.draft) throw new MergeStop(`Not merged — #${p.number} is a draft.`, { refresh: true });
+    if (pr.state !== 'open') throw new MergeStop(`#${p.number} is closed.`, { refresh: true });
+    if (pr.draft) throw new MergeStop(`#${p.number} is a draft.`, { refresh: true });
     if (!mergeVerified(p, ws.requireCi !== false) || pr.head?.sha !== fullHead(p)) {
-      throw new MergeStop(`Not merged — new commits landed on #${p.number} since the board was last updated; refreshing.`,
+      throw new MergeStop(`New commits landed on #${p.number} since the board was last updated; refreshing.`,
         { refresh: true });
     }
   };
@@ -2689,9 +2785,12 @@ async function mergePreflight(p, ws) {
     await new Promise(r => setTimeout(r, MERGE_RECHECK_MS));
     pr = await readPr();
     vet(pr);
-    if (pr.mergeable === null) throw new MergeStop('GitHub is still checking this PR — try again in a moment');
+    if (pr.mergeable === null) throw new MergeStop('GitHub is still checking this PR. Try again in a moment.');
   }
   const into = pr.base?.ref || p.base_ref || 'main';
+  /* Before mergeability: a PR above an unmerged one is refused by name, which
+   * says more than whatever GitHub reports for its mergeable state. */
+  const stack = await stackPlace(ws, p, pr);
   /* `unstable` is what GitHub reports while a check is still running as well
    * as after one fails, so it goes on to the check-run read below, which says
    * which check and which of the two. If every run passes and GitHub still
@@ -2701,7 +2800,7 @@ async function mergePreflight(p, ws) {
   if (!unstable && (pr.mergeable !== true || pr.mergeable_state !== 'clean')) {
     const why = MERGE_STATE_WHY[pr.mergeable_state]?.(into)
       || `GitHub reports it as "${pr.mergeable_state}", not clean`;
-    throw new MergeStop(`Not merged — ${why}.`);
+    throw new MergeStop(`${why[0].toUpperCase()}${why.slice(1)}.`);
   }
   const sha = pr.head.sha;
   const requireCi = ws.requireCi !== false;
@@ -2714,7 +2813,7 @@ async function mergePreflight(p, ws) {
     const workflow = await ghRead(ws, route);
     if (workflow.id !== proof.workflow_id || workflow.path !== `.github/workflows/${proof.file}`
         || workflow.state !== 'active') {
-      throw new MergeStop('Not merged — required GitHub workflow is unavailable.', { refresh: true });
+      throw new MergeStop('The required GitHub workflow is unavailable.', { refresh: true });
     }
     const page = await ghRead(ws, `${route}/runs?event=pull_request&head_sha=${sha}&per_page=100`);
     const runs = page.workflow_runs;
@@ -2723,7 +2822,7 @@ async function mergePreflight(p, ws) {
     if (!run || run.id !== proof.run_id || run.run_attempt !== proof.attempt || run.head_sha !== sha
         || run.event !== 'pull_request' || run.workflow_id !== proof.workflow_id || run.status !== 'completed'
         || run.conclusion !== 'success' || !run.pull_requests?.some(r => r.number === p.number && r.head?.sha === sha)) {
-      throw new MergeStop('Not merged — required CI changed. Refresh Pulls.', { refresh: true });
+      throw new MergeStop('Required CI changed. Refresh Pulls.', { refresh: true });
     }
   }
 
@@ -2732,25 +2831,25 @@ async function mergePreflight(p, ws) {
   /* No run at all is not a pass: the one CI job may simply not have
    * registered yet, and with no protection behind this, "nothing failed"
    * would merge untested code. Unless require_ci is off: then it is the point. */
-  if (!runs.length && requireCi) throw new MergeStop('Not merged — no checks have reported on this commit yet.');
+  if (!runs.length && requireCi) throw new MergeStop('No checks have reported on this commit yet.');
   if (ck.total_count !== runs.length) {
-    throw new MergeStop('Not merged — this commit has more checks than one read returns; check them on GitHub.');
+    throw new MergeStop('This commit has more checks than one read returns; check them on GitHub.');
   }
   const failed = runs.filter(r => r.status === 'completed' && !CHECK_OK.has(r.conclusion)).map(r => r.name);
-  if (failed.length) throw new MergeStop(`Not merged — ${nameList(failed)} failed.`);
+  if (failed.length) throw new MergeStop(`${nameList(failed)} failed.`);
   const running = runs.filter(r => r.status !== 'completed').map(r => r.name);
   if (running.length) {
-    throw new MergeStop(`Not merged — ${nameList(running)} ${running.length === 1 ? 'is' : 'are'} still running.`);
+    throw new MergeStop(`${nameList(running)} ${running.length === 1 ? 'is' : 'are'} still running.`);
   }
   if (runs.some(r => r.head_sha !== sha) || (requireCi
       && !p.ci_checks.every(name => runs.some(r => r.name === name && r.conclusion === 'success')))) {
-    throw new MergeStop('Not merged — the verified CI checks have not passed on this head.');
+    throw new MergeStop('The verified CI checks have not passed on this head.');
   }
-  if (unstable) throw new MergeStop(`Not merged — ${MERGE_STATE_WHY.unstable()}.`);
+  if (unstable) throw new MergeStop('A check on it isn\'t passing.');
 
   const reviews = await ghRead(ws, `${base}/pulls/${p.number}/reviews?per_page=100`);
   if (!Array.isArray(reviews) || reviews.length >= 100) {
-    throw new MergeStop('Not merged — could not verify the complete review history.');
+    throw new MergeStop('Could not verify the complete review history.');
   }
   const me = String(ws.who || '').toLowerCase();
   const verdict = new Map();
@@ -2761,7 +2860,7 @@ async function mergePreflight(p, ws) {
   }
   const verdicts = [...verdict.entries()];
   const changes = verdicts.filter(([, r]) => r.state === 'CHANGES_REQUESTED').map(([w]) => w);
-  if (changes.length) throw new MergeStop(`Not merged — ${nameList(changes)} requested changes.`);
+  if (changes.length) throw new MergeStop(`${nameList(changes)} requested changes.`);
   const approved = verdicts.filter(([, r]) => r.state === 'APPROVED');
   const onHead = approved.filter(([, r]) => r.commit_id === sha).map(([w]) => w);
   /* No reviewer requested and no verdict from anyone: an unreviewed PR on a repo
@@ -2775,19 +2874,19 @@ async function mergePreflight(p, ws) {
   const unreviewed = !verdicts.length && !requested.length && ws.hasReviewers === false
     && nextForMine(p).step === 'merge_unreviewed';
   if (!onHead.length && !unreviewed && requested.length && !approved.length) {
-    throw new MergeStop(`Not merged — waiting on ${nameList(requested)} to review.`);
+    throw new MergeStop(`Waiting on ${nameList(requested)} to review.`);
   }
   if (!onHead.length && !unreviewed) {
     throw new MergeStop(approved.length
-      ? `Not merged — ${nameList(approved.map(([w]) => w))} approved an earlier commit, not ${sha.slice(0, 7)}.`
-      : 'Not merged — nobody has approved it yet.');
+      ? `${nameList(approved.map(([w]) => w))} approved an earlier commit, not ${sha.slice(0, 7)}.`
+      : 'Nobody has approved it yet.');
   }
 
   const checks = !runs.length ? 'no checks ran'
     : runs.length === 1
       ? `${runs[0].name} ${runs[0].conclusion === 'success' ? 'passed' : runs[0].conclusion}`
       : `${runs.length} checks passed`;
-  return { pr, sha, into, approvers: onHead, unreviewed, checks, method };
+  return { pr, sha, into, approvers: onHead, unreviewed, checks, method, stack };
 }
 
 /* The board's reading is out of date: ask the sweep again, the same event the
@@ -2808,19 +2907,25 @@ async function requestMerge(p) {
     if (ph) MERGING.set(key, { phase: ph, at: Date.now() }); else MERGING.delete(key);
     render();
   };
-  /* Every refusal gives the Merge button back. */
-  const refuse = (message, tone = 'warning', refresh = false) => {
+  /* Every refusal gives the Merge button back. The shared toast carries the
+   * verdict as its bold title and the reason as one plain sentence. */
+  const refuse = (message, tone = 'warning', refresh = false, title = 'Not merged') => {
     phase(null);
-    lucidos.ui.toast(message, tone, { key: 'merge' });
+    lucidos.ui.toast(message, tone, { key: 'merge', title });
     if (refresh) requestStatusRefresh(`Re-read PR status after a merge of ${p.repo}#${p.number} was refused`);
   };
+  /* `mergeSha` is the merge commit, or a function that looks it up. The row
+   * shows Merged first; the lookup only feeds the record, and a failed lookup
+   * records null rather than holding anything up. */
   const merged = async (pr, sha, mergeSha, method) => {
     phase('merged');
     lucidos.ui.toast(`Merged #${p.number}`, 'success', { key: 'merge' });
+    let commit = null;
+    try { commit = typeof mergeSha === 'function' ? await mergeSha() : mergeSha; } catch (e) { commit = null; }
     try {
       await lucidos.events.emit('PrMergedFromPulls', {
         summary: `${MERGE_METHODS[method].done} ${p.repo}#${p.number} into ${pr.base?.ref || 'main'} from Pulls`,
-        repo: p.repo, pr: p.number, title: pr.title, head_sha: sha, merge_sha: mergeSha || null,
+        repo: p.repo, pr: p.number, title: pr.title, head_sha: sha, merge_sha: commit || null,
         merge_method: method,
       });
     } catch (err) { /* the merge happened; the record is what failed */ }
@@ -2835,7 +2940,7 @@ async function requestMerge(p) {
       && current.requireCi === ws.requireCi
       && canMergeHere(p, current) && mergeMethodFor(p, current) === method;
   };
-  const changed = () => refuse('Not merged — Pulls settings changed. Refresh Pulls.', 'warning', true);
+  const changed = () => refuse('Pulls settings changed. Refresh Pulls.', 'warning', true);
   phase('checking');
   if (!await stillAllowed()) return changed();
   let pre;
@@ -2853,9 +2958,9 @@ async function requestMerge(p) {
     }
     /* Nothing has been written yet, so "not merged" is true whatever failed. */
     if (err instanceof MergeStop) return refuse(err.message, err.tone, err.refresh);
-    return refuse("Couldn't reach GitHub — not merged", 'error');
+    return refuse("Couldn't reach GitHub.", 'error');
   }
-  const { pr, sha, into, approvers, unreviewed, checks, method } = pre;
+  const { pr, sha, into, approvers, unreviewed, checks, method, stack } = pre;
   const how = MERGE_METHODS[method];
 
   const ok = await lucidos.ui.confirm({
@@ -2865,7 +2970,8 @@ async function requestMerge(p) {
     message: `${pr.title}\n\n${how.label}: ${how.how(sha.slice(0, 7), into)} `
       + (approvers.length
         ? `Approved by ${approvers.join(', ')} on this commit · ${checks}.`
-        : `No reviewers — merging without review · ${checks}.`),
+        : `No reviewers, merging without review · ${checks}.`)
+      + (stack ? `\n\nLowest open PR in stack #${stack.number}; GitHub merges it through the stack.` : ''),
     okLabel: how.label,
   });
   if (!ok) return phase(null);
@@ -2877,6 +2983,7 @@ async function requestMerge(p) {
    * writes no commit of its own, so it sends neither. */
   const body = { merge_method: method, sha };
   if (method !== 'rebase') body.commit_title = `${pr.title} (#${p.number})`;
+  if (stack) return mergeStacked(body);
   let res;
   try {
     res = await ghCall(ws, `/repos/${p.repo}/pulls/${p.number}/merge`, {
@@ -2891,14 +2998,94 @@ async function requestMerge(p) {
     if (after?.merged) return merged(pr, sha, after.merge_commit_sha, method);
     /* Still open. The sweep is asked again anyway, in case the lost PUT lands
      * after this read. */
-    if (after?.state === 'open') return refuse("Couldn't reach GitHub — not merged", 'error', true);
-    return refuse("Couldn't reach GitHub to confirm the merge — refreshing to find out", 'error', true);
+    if (after?.state === 'open') return refuse("Couldn't reach GitHub.", 'error', true);
+    return refuse("Couldn't reach GitHub to confirm the merge. Refreshing to find out.", 'error', true,
+      'Merge not confirmed');
   }
   if (res.status === 200 && res.body?.merged) return merged(pr, sha, res.body.sha, method);
   if (res.status === 409) {
-    return refuse('Not merged — the branch moved between the check and the merge; refreshing.', 'warning', true);
+    return refuse('The branch moved between the check and the merge; refreshing.', 'warning', true);
   }
-  return refuse(`Not merged — GitHub said: ${ghSaid(res)}.`, 'error');
+  return refuse(`GitHub said: ${ghSaid(res)}.`, 'error');
+
+  /* A stacked PR: PUT …/merge-async, then poll its uuid until GitHub says
+   * merged, enqueued or failed. Only `merged` is a merge. `direct_merge` keeps
+   * the confirmed method and commit title in force (GitHub applies neither to a
+   * merge queue) and stops a configured queue from quietly taking it instead.
+   * Same sha pin as the plain merge. */
+  async function mergeStacked(body) {
+    const route = `/repos/${p.repo}/pulls/${p.number}/merge-async`;
+    const call = (path, init = {}) => ghCall(ws, path, { ...init, headers: { ...STACK_API, ...(init.headers || {}) } });
+    /* The PR is re-read on the DEFAULT API version: 2026-03-10 leaves
+     * `merge_commit_sha` out of the PR altogether (seen on a real stacked merge). */
+    const readPr = async () => (await ghCall(ws, `/repos/${p.repo}/pulls/${p.number}`)).body;
+    const isSha = s => typeof s === 'string' && /^[0-9a-f]{40}$/i.test(s);
+    /* The merge commit: the poll's own sha when it carries one, else the PR's.
+     * The docs don't say which commit `details.sha` names, so a sha equal to the
+     * head we pinned is not taken for the merge commit. */
+    const mergeCommit = polled => async () => {
+      if (isSha(polled) && polled.toLowerCase() !== sha.toLowerCase()) return polled;
+      const after = await readPr();
+      return isSha(after?.merge_commit_sha) ? after.merge_commit_sha : null;
+    };
+    /* Whatever happened, GitHub has the last word: a merged PR is merged,
+     * anything else is reported as not confirmed and left to the sweep. */
+    const unconfirmed = async why => {
+      let after = null;
+      try { after = await readPr(); } catch (e) { after = null; }
+      if (after?.merged) return merged(pr, sha, isSha(after.merge_commit_sha) ? after.merge_commit_sha : null, method);
+      return refuse(`${why} Pulls is refreshing to show the result.`, 'warning', true, 'Merge not confirmed');
+    };
+    let res;
+    try {
+      res = await call(route, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, merge_action: 'direct_merge' }),
+      });
+    } catch (err) {
+      return unconfirmed(`Lost GitHub's answer to the merge of #${p.number}.`);
+    }
+    if (res.status === 409) {
+      return refuse(`GitHub already has a merge running for #${p.number}.`, 'warning', true);
+    }
+    if ((res.status !== 200 && res.status !== 202) || !res.body?.status) {
+      return refuse(`GitHub said: ${ghSaid(res)}.`, 'error');
+    }
+    /* 200 means GitHub had it before this request: merged elsewhere since the
+     * pre-flight, or already queued. Not this app's merge, so no record. */
+    if (res.status === 200 && res.body.status === 'merged') {
+      phase('merged');
+      lucidos.ui.toast('Already merged', 'info', { key: 'merge' });
+      requestStatusRefresh(`Re-read PR status: ${p.repo}#${p.number} was already merged`);
+      return;
+    }
+    const uuid = res.body.details?.uuid;
+    let st = res.body;
+    for (let i = 0; st?.status === 'pending' && i < MERGE_POLL_TRIES; i++) {
+      if (!uuid) return unconfirmed(`GitHub accepted the merge of #${p.number} but gave no id to follow.`);
+      await new Promise(r => setTimeout(r, MERGE_POLL_MS));
+      try {
+        const poll = await call(`${route}/${encodeURIComponent(uuid)}`);
+        /* A failed read is not a verdict; keep asking until the tries run out. */
+        if (poll.status === 200 && poll.body?.status) st = poll.body;
+      } catch (e) { /* same */ }
+    }
+    const said = String(st?.details?.message || '').replace(/\.\s*$/, '');
+    switch (st?.status) {
+      case 'merged':
+        return merged(pr, sha, mergeCommit(st.details?.sha), method);
+      case 'failed':
+        return refuse(`GitHub said: ${said || 'the merge failed'}.`, 'error', true);
+      case 'enqueued':
+        return refuse(`#${p.number} is in GitHub's merge queue and lands when the queue reaches it.`, 'info', true,
+          'Queued, not merged yet');
+      case 'pending':
+        return unconfirmed(`GitHub is still merging #${p.number}.`);
+      default:
+        return unconfirmed(`GitHub gave an unexpected merge status for #${p.number}.`);
+    }
+  }
 }
 
 /* Ask the rail to review one PR now, ahead of its own schedule.
@@ -3151,7 +3338,7 @@ async function requestRefresh() {
     }
     lucidos.ui.toast(mineOnly
       ? 'Your PRs refreshed, but the review queue didn\u2019t come back'
-      : 'No result came back — the sweep may be queued or GitHub unreachable',
+      : 'No result came back. The sweep may be queued or GitHub unreachable.',
       'warning', { key: 'prrefresh' });
   }, REFRESH_TIMEOUT_MS);
 
@@ -3520,7 +3707,7 @@ function reviewHomeRow(r) {
     kind: 'review', id: reviewRowKey(q), q, pr: q,
     entry: r.entry, current: r.prep === 'prepped' ? r.entry : null, prepState: r.prep,
     step: n.step, why: n.why, waitOn: n.wait_on,
-    live: prepping && !WAIT_STEPS.has(n.step) ? { label: 'Prepping', at: prepping.at } : null,
+    live: prepping && !WAIT_STEPS.has(n.step) ? { label: 'Reviewing', at: prepping.at } : null,
     band: bandOf(n.step), group: groupOf(n.step),
     title: q.title || '(untitled)', number: q.number,
     repo: q.repo || `${q.org}/${q.repo_name}`, url: q.url, sha7: q.sha7,
@@ -3750,6 +3937,7 @@ function buildWorkspace(g, cfg) {
     ghProxy: proxy,
     shippedLane: !!g.shipped_lane,
     appTagged: !!g.app_tagged,
+    logo: g.logo ?? null,
     repos: repos.map(r => ({ ...r, full: `${owner}/${r.name}` })),
     match: t => ownerRe.test(t) || nameRes.some(re => re.test(t)),
   };
@@ -3854,7 +4042,7 @@ async function openExternally(url, label) {
   } catch (err) {
     /* The emit failed, so nothing native will run — fall back to a normal open
      * rather than leaving the click dead. Wrong browser beats no tab. */
-    lucidos.ui.toast('Failed to reach the opener — opening here instead', 'warning',
+    lucidos.ui.toast('Failed to reach the opener, so opening it here instead', 'warning',
       { key: 'openpr' });
     window.open(url, '_blank', 'noopener');
   }
@@ -4162,7 +4350,7 @@ function wsTabsHtml() {
     const on = view.ws === id;
     return `<button type="button" class="pill-bar-btn${on ? ' active' : ''}" data-ws="${id}"
       aria-pressed="${on}"
-      aria-label="${esc(label)}, ${trusted ? `${n} to do` : 'count unavailable'}">${esc(label)}${count}</button>`;
+      aria-label="${esc(label)}, ${trusted ? `${n} to do` : 'count unavailable'}">${id === 'all' ? '' : wsLogoHtml(wsMeta(id))}${esc(label)}${count}</button>`;
   }).join('')}</div>`;
 }
 
@@ -4830,6 +5018,11 @@ function stepAction(row) {
         return { kind: 'do', label, attrs: `data-open="findings" data-key="${esc(row.current.key)}"`,
           tip: `Open the prepped findings for ${q.sha7}` };
       }
+      /* No findings at this head yet: Review starts the prep rail (same confirm,
+       * gating and lock as the drawer's Prep), and the findings take over the
+       * button once they land. */
+      const prep = reviewPrepAction(row);
+      if (prep) return { kind: 'do', label, attrs: `data-prep="${esc(prep.key)}"`, tip: prep.title };
       return go(label, 'files', row.prepState === 'stale'
         ? `The saved prep does not match the full head; this opens the current diff (${q.sha7})`
         : 'Read the current diff on GitHub');
@@ -4885,6 +5078,15 @@ function stepAction(row) {
     case 'draft': return { kind: 'wait', label: 'Draft' };
     default: return go('Open PR', '', row.why);
   }
+}
+
+/* The prep control behind a review row's primary Review button: a review or
+ * re-review step with no findings for the current head, no prep running, and a
+ * rail that answers (prepControl's gating). Null otherwise. */
+function reviewPrepAction(row) {
+  if (row.kind !== 'review' || row.current || row.live
+      || (row.step !== 'review' && row.step !== 'rereview')) return null;
+  return prepControl({ q: row.q, prep: row.prepState });
 }
 
 /* The per-row half of Waiting on GitHub: this head's own gap, in two or three
@@ -5025,7 +5227,9 @@ function reviewDrawerHtml(row) {
   const old = row.entry && row.prepState === 'stale' ? row.entry : null;
   const oldSha = old?.current?.pr?.sha7;
   const oldLabel = oldSha === q.sha7 ? 'unverified head' : 'older head';
-  const c = prepControl(src);
+  /* The row's Review button already starts this prep, and the drawer never
+   * repeats the primary step. Re-prep stays here once findings exist. */
+  const c = reviewPrepAction(row) ? null : prepControl(src);
   /* The newest saved findings for this PR, at whatever head they were prepped. */
   const saved = row.entry?.current;
   const prep = c && prepItem(row, {
@@ -8514,7 +8718,7 @@ async function submitCheck(depth) {
     lucidos.ui.toast(depth === 'quiz' ? 'Sent your answers to the grader…' : 'Sent your explanation to the grader…',
       'info', { key: 'check', durationMs: 4000 });
   } catch (err) {
-    lucidos.ui.toast("Couldn't reach the grader — nothing was sent", 'error', { key: 'check' });
+    lucidos.ui.toast("Couldn't reach the grader. Nothing was sent.", 'error', { key: 'check' });
   } finally {
     CHECK_SENDING.delete(k);
   }
@@ -8543,7 +8747,7 @@ async function requestDrill() {
     if (!patchSkillSection('pp-drill')) render();
     lucidos.ui.toast('Asked for a drill…', 'info', { key: 'drill', spinning: true });
   } catch (err) {
-    lucidos.ui.toast("Couldn't reach the drill rail — nothing was asked", 'error', { key: 'drill' });
+    lucidos.ui.toast("Couldn't reach the drill rail. Nothing was asked.", 'error', { key: 'drill' });
   }
 }
 
@@ -8802,12 +9006,12 @@ function discussDrawerItem(src) {
 async function askAbout(anchor, src = `find:${view.key}`) {
   const t = discussTarget(src);
   if (!t) {
-    lucidos.ui.toast('That PR is gone from the board — nothing was sent', 'error');
+    lucidos.ui.toast('That PR is gone from the board. Nothing was sent.', 'error');
     return;
   }
   const { pr, repoFull } = t;
   if (!repoFull.includes('/')) {
-    lucidos.ui.toast('Can\'t tell which GitHub repo this PR is in — nothing was sent', 'error');
+    lucidos.ui.toast('Can\'t tell which GitHub repo this PR is in. Nothing was sent.', 'error');
     return;
   }
 
@@ -8816,7 +9020,7 @@ async function askAbout(anchor, src = `find:${view.key}`) {
     /* The anchor named something that isn't there any more (a re-render dropped
      * the finding). Failing closed beats spawning a session that asks about
      * nothing. */
-    lucidos.ui.toast('That reference is gone — reopen the page and try again', 'error');
+    lucidos.ui.toast('That reference is gone. Reopen the page and try again.', 'error');
     return;
   }
 
@@ -9452,7 +9656,7 @@ async function composeComment() {
   if (go) {
     const ok = await copyOrShow(body, 'The review');
     if (ok) {
-      lucidos.ui.toast('Copied — paste it in the review box and Submit as Comment',
+      lucidos.ui.toast('Copied. Paste it in the review box and Submit as Comment.',
         'success', { key: 'compose' });
     }
     /* The FILES tab, not the PR root. That's where GitHub's "Review changes"
@@ -9794,10 +9998,10 @@ async function composeComment() {
       if (!CHECK_ASKED.delete(k)) continue;
       const what = d === 'quiz' ? 'Quiz' : 'Teach-back';
       if (p.error) {
-        lucidos.ui.toast(`${what} not graded — ${String(p.error).slice(0, 140)}`, 'warning',
+        lucidos.ui.toast(`${what} not graded: ${String(p.error).slice(0, 140)}`, 'warning',
           { key: 'check', durationMs: 8000 });
       } else {
-        lucidos.ui.toast(`${what} graded${p.stale ? ' (stale — the PR moved)' : ''} on ${shortRepo(p.repo)}#${p.pr}`,
+        lucidos.ui.toast(`${what} graded${p.stale ? ' (stale, the PR moved)' : ''} on ${shortRepo(p.repo)}#${p.pr}`,
           'info', { key: 'check' });
       }
     }
@@ -9841,7 +10045,7 @@ async function composeComment() {
       lucidos.ui.dismissToast('drill');
       await lucidos.ui.navigate('thread', { id: p.thread_id });
     } else {
-      lucidos.ui.toast(`The drill didn't start — ${String(p.error || 'no thread came back').slice(0, 140)}`,
+      lucidos.ui.toast(`The drill didn't start: ${String(p.error || 'no thread came back').slice(0, 140)}`,
         'warning', { key: 'drill', durationMs: 8000 });
     }
   });
