@@ -1,5 +1,5 @@
 id = "inbox"
-version = "1.3.0"
+version = "1.4.0"
 name = "Inbox"
 description = "A smart inbox for all your mailboxes, with triage built in: your rules first, then AI, sort each mailbox on a schedule, and what needs you sits apart from the rest with the reason it was kept. A retro re-checks what triage cleared and brings back what you'd want. Install Inbox, that's all: setup connects your mailboxes and schedules triage."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/inbox"
@@ -26,6 +26,10 @@ each checks what is there and changes nothing when it is already right. Do the s
 `data/config/apis.json` proxy already passes step 6's check for some accounts: record those and carry on from
 there. Never ask again for what `config.json` or the settings already answer.
 
+- **Updating to 1.4.0:** The retro can add clearly safe rule fixes to `config.json` itself, behind a new
+  `retro.auto_apply` setting that is off when absent, so nothing changes until the user turns it on. Nothing to
+  redo: on an update, don't ask about it when the settings already have a `retro` key. The Retro section of the
+  triage pane has the toggle.
 - **Updating to 1.3.0:** Current engines no longer hand stored credentials to scripts, so the IMAP bridge and
   the triage helpers now reach every `"fetch": "imap"` and `"fetch": "imap-peek"` mailbox through the engine's
   mail broker (`lucidos mail`), which holds the password itself. Run "IMAP accounts and the mail broker" below.
@@ -237,11 +241,14 @@ into `ai.model`. Keep every other key, and drop the old ones only once they're m
 
 11. **Ask whether to turn on the triage retro, and how often.** Explain it in a sentence: on a schedule, it goes
     back over the mail triage archived or trashed on every account, brings back anything they'd want to see, and
-    suggests rule changes in its own thread, without ever changing their rules. Offer the schedules: twice a week,
-    Wednesday and Sunday evenings (the default, recommend it), once a week on Sunday evening, or every evening.
-    Write the answer to `artifacts/inbox/settings.json` as `"retro": {"enabled": true|false, "schedule":
-    "twice-weekly"|"weekly"|"daily"}`, keeping every other key. Write `"enabled": false` when they say no, so
-    setup doesn't ask again. `knowhow/inbox-triage-retro.md` has the details.
+    suggests rule changes in its own thread, without changing their rules unless they allow it. Offer the
+    schedules: twice a week, Wednesday and Sunday evenings (the default, recommend it), once a week on Sunday
+    evening, or every evening. When they turn it on, also ask whether it may apply the clearly safe rule fixes
+    itself (a narrow `flag` rule that keeps none of the mail triage rightly cleared, each undoable with a reply)
+    or only suggest them. Default off: recommend leaving it off until they've seen a few retros. Write the
+    answer to `artifacts/inbox/settings.json` as `"retro": {"enabled": true|false, "schedule":
+    "twice-weekly"|"weekly"|"daily", "auto_apply": true|false}`, keeping every other key. Write `"enabled":
+    false` when they say no, so setup doesn't ask again. `knowhow/inbox-triage-retro.md` has the details.
 
     When it is on, make sure the schedule check exists. A plugin can't ship a cron, so it is a workspace trigger:
     first look in `lucidos triggers list` for a cron trigger running `scripts/inbox-triage/retro_tick.py` and
@@ -257,6 +264,6 @@ them (that's the design, not a failure), and that each account's mail is split i
 triage, with the reason it was kept) and "Not triaged yet", and that `?` lists the keyboard shortcuts. Point out
 the triage controls: the **Triage** strip at the top of the sidebar for every account, and a **Triage** entry at
 the head of each account's folders for its rules, pause and "Triage now". The strip's **Retro** section switches
-the retro on or off and changes how often it runs. Then show the reusable "Inbox" widget
+the retro on or off, changes how often it runs, and turns auto-apply of safe rule fixes on or off. Then show the reusable "Inbox" widget
 (`inbox-glance`) in this thread, and offer to pin it to Home: it counts what needs them across every account.
 """

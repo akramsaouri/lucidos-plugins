@@ -49,7 +49,7 @@
     display_name: 'Alex Rivera',
     voice: 'Warm and direct. Short sentences, no corporate filler.',
     accounts: { Personal: { proxy: 'demo-personal' }, Work: { proxy: 'demo-work' }, 'Side project': { proxy: 'demo-studio' } },
-    retro: { enabled: true, schedule: 'twice-weekly' },
+    retro: { enabled: true, schedule: 'twice-weekly', auto_apply: true },
   };
 
   /* Each thread: its messages oldest first, and for a kept one the reason triage kept it. A message dated after
@@ -168,10 +168,10 @@
   const RETRO = [{
     id: 'demo-retro-0', event_type: 'InboxTriageRetroCompleted', created: iso(NOW - 2 * DAY - 3 * HOUR),
     payload: {
-      summary: 'Reviewed 38 cleared mails, restored 2: a card receipt on Personal and a contract to sign on Work.',
+      summary: 'Reviewed 38 cleared mails, restored 2: a card receipt on Personal and a contract to sign on Work. Applied 1 rule.',
       reviewed: 38, restored: 2, per_account: { Personal: { reviewed: 26, restored: 1 }, Work: { reviewed: 12, restored: 1 } },
-      suggestions: ['Personal: flag mail from receipts@cards.example, above rule 2 (it was archived as a promotion)',
-        'Work: notify on subjects containing "please sign", above the AI'],
+      applied: ['Personal: flag from contains receipts@cards.example, at position 2'],
+      suggestions: ['Work: notify on subjects containing "please sign", at position 1 (notify action)'],
     },
   }];
   /* The evening the schedule check next fires: 20:00 today, or tomorrow once it's past. */

@@ -57,7 +57,7 @@ account names, exactly as in its config.
   "voice": "Friendly and brief. No exclamation marks.",
   "undo_send_seconds": 8,
   "ai": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
-  "retro": { "enabled": true, "schedule": "twice-weekly" },
+  "retro": { "enabled": true, "schedule": "twice-weekly", "auto_apply": false },
   "accounts": {
     "Gmail - Work": { "proxy": "gmail-work", "signature": "Alex\nExample Co" },
     "Mailhost - Support": { "from_name": "Example Support", "voice": "Formal; sign off as the support team." }
@@ -75,7 +75,8 @@ account names, exactly as in its config.
   404 (no credential for that provider). `openai`, `openrouter`, `xai` and `local` work too, and need `model`.
 - **`retro`**: the triage retro, which goes back over what triage archived or trashed and brings back what the
   user would want. Off unless `enabled` is `true`. `schedule` is `twice-weekly` (Wednesday and Sunday evenings,
-  the default), `weekly` (Sunday) or `daily`. Setup asks, and the Retro section of the triage pane changes it.
+  the default), `weekly` (Sunday) or `daily`. `auto_apply` (off unless `true`) lets the retro add the clearly
+  safe rule fixes to `config.json` itself. Setup asks, and the Retro section of the triage pane changes them.
   See `knowhow/inbox-triage-retro.md`.
 - **`accounts["<name>"].proxy`**: the `data/config/apis.json` entry that carries that Gmail mailbox's OAuth
   token, base URL `https://www.googleapis.com`. Setup finds one in this order: an existing proxy whose
