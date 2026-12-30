@@ -22,8 +22,8 @@ the same To do list as the All tab. Tap a title to open its drawer.
 - **Buttons**: resolve a conflict with a coding agent (rebase or merge, per repo), open a Claude Code
   thread with a question about a finding or a whole PR prefilled, get quizzed or drilled on a PR, refresh status, open the PR in
   the browser you choose, and optionally merge from the row after a live pre-flight.
-- **One tab per GitHub owner**, each read as the login that can see it, and a Home widget counting what's
-  on you.
+- **One tab per GitHub owner**, each read as the login that can see it and marked with the owner's avatar
+  or a logo you pick, and a Home widget counting what's on you.
 
 ## What it needs
 

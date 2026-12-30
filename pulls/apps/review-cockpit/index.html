@@ -1479,6 +1479,13 @@
       .ws-pills { margin-top: var(--space-md); }
       .ws-pills .pill-bar-btn .ctr { margin-left: 0.25rem; line-height: 1rem; }
       .ws-pills .pill-bar-btn.active .ctr { color: inherit; }
+      /* The group's logo before its label. Em-sized so it tracks the tab's
+         text at every UI scale; the tile behind it shows only while loading
+         or through a transparent logo. */
+      .ws-pills .ws-logo { width: 1.25em; height: 1.25em; flex: none; display: inline-block;
+                           border-radius: var(--radius-sm); object-fit: cover;
+                           background: var(--bg-tertiary); margin-right: 0.375em;
+                           vertical-align: -0.25em; }
       .home-search { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-md); }
       .home-search .search { max-width: none; }
 
@@ -1639,6 +1646,8 @@ let QUEUE = null;  // review-queue/v1 snapshot, or null when it has never run
 let BRIEFS = [];   // merge-briefs/v1 — merges by someone else, newest first
 let SHIPPED = null; // shipped/v1 window — MY merges, or null when never swept
 let AVATARS = {};  // login (lowercased) -> cached avatar path; {} = show names only
+let OWNER_FACES = {};  // GitHub owner (lowercased) -> cached avatar path, the default tab logo
+let LOGOS = {};  // a group's https `logo` URL -> its cached copy
 let TRIAGE = { version: 4, prs: {} };
 let OPEN = new Set(); // locKeys whose detail panel is expanded (survives re-render)
 let OPEN_LOC = new Set(); // locKeys whose FOLDED SIBLINGS are expanded (see clusterByLoc)
@@ -2012,10 +2021,46 @@ async function loadShipped() {
 async function loadAvatars() {
   try {
     const d = JSON.parse(await lucidos.data.read(AVATARS_PATH));
-    AVATARS = d.schema === 'review-cockpit/avatars/v1' ? (d.avatars || {}) : {};
+    const ok = d.schema === 'review-cockpit/avatars/v1';
+    AVATARS = ok ? (d.avatars || {}) : {};
+    OWNER_FACES = ok ? (d.owners || {}) : {};
+    LOGOS = ok ? (d.logos || {}) : {};
   } catch (e) {
     AVATARS = {};   // never cached, or unreadable — rows just show names
+    OWNER_FACES = {};
+    LOGOS = {};
   }
+}
+
+/* The workspace path of a tab's logo, or null for a text-only tab.
+ *
+ * `logo` in the group config is a workspace path (drawn as is), an https URL
+ * (drawn from the copy mine.py caches, never fetched from inside the app, for
+ * the same reasons faces are cached), or `false` (no logo at all). Unset, or
+ * a value that is neither, falls back to the owner's GitHub avatar, which
+ * mine.py also caches. Same rule as pulls_config.logo(). */
+function wsLogoSrc(w) {
+  const given = w?.logo;
+  if (given === false) return null;
+  if (typeof given === 'string') {
+    const v = given.trim();
+    if (/^https:\/\//i.test(v)) {
+      if (LOGOS[v]) return LOGOS[v];
+    } else if (v && !/^[/~]/.test(v) && !/[\\:]/.test(v) && !v.split('/').includes('..')) {
+      return v;
+    }
+  }
+  return OWNER_FACES[String(w?.org || '').toLowerCase()] || null;
+}
+
+/* The tab's logo, decorative: the label beside it already reads, so alt is
+ * empty and it is hidden from the accessibility tree. A file that 404s removes
+ * itself, leaving exactly the text-only tab. */
+function wsLogoHtml(w) {
+  const src = wsLogoSrc(w);
+  if (!src) return '';
+  return `<img class="ws-logo" src="${esc(lucidos.data.url(src))}" alt="" aria-hidden="true"
+    decoding="async" onerror="this.remove()">`;
 }
 
 /* A face beside the name, never instead of it.
@@ -3892,6 +3937,7 @@ function buildWorkspace(g, cfg) {
     ghProxy: proxy,
     shippedLane: !!g.shipped_lane,
     appTagged: !!g.app_tagged,
+    logo: g.logo ?? null,
     repos: repos.map(r => ({ ...r, full: `${owner}/${r.name}` })),
     match: t => ownerRe.test(t) || nameRes.some(re => re.test(t)),
   };
@@ -4304,7 +4350,7 @@ function wsTabsHtml() {
     const on = view.ws === id;
     return `<button type="button" class="pill-bar-btn${on ? ' active' : ''}" data-ws="${id}"
       aria-pressed="${on}"
-      aria-label="${esc(label)}, ${trusted ? `${n} to do` : 'count unavailable'}">${esc(label)}${count}</button>`;
+      aria-label="${esc(label)}, ${trusted ? `${n} to do` : 'count unavailable'}">${id === 'all' ? '' : wsLogoHtml(wsMeta(id))}${esc(label)}${count}</button>`;
   }).join('')}</div>`;
 }
 
