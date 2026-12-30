@@ -38,4 +38,5 @@ others.
 ## A reply in this thread afterwards
 
 When the user later replies "revert A1" (or any applied rule's label), remove exactly that auto-applied rule as the
-knowhow's "Reverting" says, and nothing else. "Apply 2" applies that suggestion the same careful way.
+knowhow's "Reverting" says, and nothing else. "Apply 2" applies that suggestion the way the same section says,
+marked as the user's choice, not as auto-applied.

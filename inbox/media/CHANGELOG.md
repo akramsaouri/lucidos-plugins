@@ -6,7 +6,8 @@
   the Triage pane's Retro section (`retro.auto_apply` in the settings, off unless you turn it on) lets the retro add
   a rule to `config.json` when it passes a strict test: a `flag` action, one narrow `from` or `subject` condition,
   inserted just above the rule that cleared the mail (or at the top for an AI clear), keeping at least one restored
-  mail and none of the mail triage rightly cleared in the last 30 days, and no identical rule already there. Every
+  mail and none of the mail triage rightly cleared in the last 30 days, no identical rule already there, and no
+  `notify` or `todo` rule below it that it could take mail away from. Every
   other suggestion still waits for you, now with the reason it wasn't applied.
 - **Applied rules are labelled and undoable.** Each one carries a `_comment` saying the retro added it, when and
   why. The retro's reply lists them as `A1`, `A2`, …; reply "revert A1" in its thread to remove exactly that rule.

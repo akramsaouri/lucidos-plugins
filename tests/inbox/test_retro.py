@@ -313,8 +313,8 @@ class WiringTest(unittest.TestCase):
         self.assertIn("applied, suggestions}", intent)
         self.assertIn("unless `retro.auto_apply` is on and the suggestion\npasses the auto-apply test", knowhow)
         test = knowhow[knowhow.index("### The auto-apply test"):knowhow.index("### Applying")]
-        for must in ("**The action is `flag`.**", "Never `body`", "**A pure insert.**", "**zero** `fine` mails",
-                     "**No duplicate.**"):
+        for must in ("**The action is `flag`.**", "Never `body`", "**A pure insert, directly above what clears the mail today.**",
+                     "**zero** `fine` mails", "**No duplicate.**", "**It takes no alert away.**"):
             self.assertIn(must, test)
         self.assertIn("Auto-applied by triage retro on <YYYY-MM-DD>", knowhow)
         self.assertIn("reply 'revert A1' to undo", knowhow)

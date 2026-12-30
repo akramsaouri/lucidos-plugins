@@ -184,12 +184,17 @@ hold. One miss and it stays a suggestion, with the first reason it failed:
    case-insensitive alternation of literal phrases, such as `(?i)(payment failed|card declined)`. Never `body`,
    `to` or `cc`. Never a broad or short value: a bare word under about 6 characters, a generic phrase such as
    "update" or "your account", or a shared mail domain (`gmail.com`, `outlook.com`, `icloud.com`, `yahoo.com` and
-   the like). Reason: "body condition", "too broad: 'update'", "shared domain gmail.com".
-3. **A pure insert.** It goes directly above the rule that cleared the mail (`by: rule <n>` means position `n`, so the
-   new rule becomes rule `n` and the old one moves down), or at the top of the account's rules (position 1) for an
-   `ai` clear. When the restored mails behind one suggestion were cleared by different rules, insert above the
-   highest of them (the smallest `n`). A suggestion that edits, moves or removes an existing rule is never
-   auto-applied (reason: "changes rule 4").
+   the like). Reason: "body condition", "too broad: 'update'", "shared domain gmail.com". Rules match against the
+   whole header (`Billing <billing@example.com>`), so an address or domain on `from` uses `contains`; `equals` only
+   when the value is the cleared log's whole `from` text.
+3. **A pure insert, directly above what clears the mail today.** The cleared log's `by: rule <n>` is only a number
+   from the day of the clear, and rules may have moved since, so don't trust it. Run the account's chain as it is
+   now over each restored mail (its headers and the body you read): the first rule that matches is the clearing
+   rule, and the new rule goes at its position (it becomes rule `n`, the old one moves down). No rule matching
+   means an AI clear: position 1, the top. When the restored mails behind one suggestion meet different clearing
+   rules, insert above the highest of them (the smallest `n`). If the first match no longer archives or deletes
+   (the user changed it), keep it as a suggestion (reason: "rules changed since the clear"). A suggestion that
+   edits, moves or removes an existing rule is never auto-applied (reason: "changes rule 4").
 4. **A clean 30-day check.** Against the last 30 days of that account's cleared log it catches at least one restored
    mail and **zero** `fine` mails. Count a `fine` mail as caught when the new rule would match it (field, operator
    and value, case-insensitive) (reason: "would also keep 2 fine mails").
@@ -197,12 +202,17 @@ hold. One miss and it stays a suggestion, with the first reason it failed:
    case-insensitively). If one does, add nothing: say so in the reply instead, naming that rule's number, since an
    identical rule that didn't keep the mail is in the wrong place or has the wrong action (reason: "same condition as
    rule 2").
+6. **It takes no alert away.** A new rule wins over every rule below it for the mail it matches, so no `notify` or
+   `todo` rule at or below the insert point may be able to match mail the new rule matches. It passes only when
+   every such rule's condition is on the same field with a value that can't overlap the new one (neither contains
+   the other, and no alternative of a regex contains or is contained in the other value). Reason: "would take over
+   notify rule 6".
 
 ### Applying
 
 1. Re-read `artifacts/email-triage/config.json` right before writing, so a rule edit made since the run started
-   is not lost. If the account's chain no longer has the clearing rule where the cleared log said (the user edited
-   it), skip the apply and keep it as a suggestion (reason: "rules changed since the clear").
+   is not lost. If the account's chain differs from the one you ran tests 3 to 6 against, run them again on the
+   chain as it is now; whatever no longer passes stays a suggestion.
 2. Insert the rule into that account's `rules` at the computed position. Write it in the file's own key order and
    add a `_comment`:
    ```json
@@ -213,8 +223,9 @@ hold. One miss and it stays a suggestion, with the first reason it failed:
    trailing newline or none). Python's `json.dump(..., indent=2)` gives ASCII-only escapes and no trailing newline;
    match whatever the file already does. Touch nothing but the inserted rules.
 4. **Rule numbers shift after an insert.** With several applies on one account, insert from the bottom up (largest
-   position first), or recompute each position against the chain as it is after the previous insert. Positions in
-   the remaining suggestions, in the reply and the event, refer to the config as it is after every apply.
+   position first), or recompute each position against the chain as it is after the previous insert. Every position
+   in the reply and the event, the applied rules' own included, refers to the config as it is after every apply:
+   with inserts at 5 and then 2, the first one is reported at position 6.
 5. Write once per run, after all applies are decided, so a run that fails partway leaves the file as it was or
    with every apply.
 
@@ -228,6 +239,10 @@ chain whose `_comment` is the one this retro wrote (match the full comment, not 
 user wrote by hand with the same condition stays), remove it, keep every other key and the file's formatting, and
 confirm in one line. If no rule carries that comment (the user already removed or edited it), change nothing and
 say so.
+
+A user who replies "apply 2" is choosing that suggestion: insert it the same way (re-read, the position as it is
+now, the file's own formatting), with a `_comment` saying `Applied from the triage retro of <YYYY-MM-DD> at the
+user's request: <why>.` Never write "Auto-applied" on a rule the user chose.
 
 ## The run's reply
 
