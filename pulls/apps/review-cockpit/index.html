@@ -3017,7 +3017,7 @@ async function requestMerge(p) {
     const route = `/repos/${p.repo}/pulls/${p.number}/merge-async`;
     const call = (path, init = {}) => ghCall(ws, path, { ...init, headers: { ...STACK_API, ...(init.headers || {}) } });
     /* The PR is re-read on the DEFAULT API version: 2026-03-10 leaves
-     * `merge_commit_sha` out of the PR altogether (seen on przone-app#1487). */
+     * `merge_commit_sha` out of the PR altogether (seen on a real stacked merge). */
     const readPr = async () => (await ghCall(ws, `/repos/${p.repo}/pulls/${p.number}`)).body;
     const isSha = s => typeof s === 'string' && /^[0-9a-f]{40}$/i.test(s);
     /* The merge commit: the poll's own sha when it carries one, else the PR's.

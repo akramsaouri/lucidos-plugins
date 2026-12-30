@@ -222,7 +222,7 @@ GitHub.
   Only `merged` counts as Merged, `enqueued` shows "Queued, not merged yet", and a timeout
   makes Pulls re-read the PR. Untested against a real merge: merge-queue repos, auto-retarget
   of the next PR, and what `details.sha` points to. Update this note after the first real
-  stacked merge (#1487 in stack #1490).
+  stacked merge.
 - **Quirks:** every call sends a `User-Agent` (without one GitHub answers 403 "Request
   forbidden by administrative rules"); merging an already-merged PR answers 200, so the
   pre-flight stops on `merged: true` before any PUT; a lost PUT may still have merged, so the
