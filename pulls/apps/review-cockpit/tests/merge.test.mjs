@@ -61,12 +61,19 @@ const baseGh = () => ({
   workflow: null,
   runs: null,
   put: { status: 200, body: { merged: true, sha: MERGE_SHA, message: 'Pull Request successfully merged' } },
+  /* GET …/stacks?pull_request=7: a PR outside any stack reads as []. */
+  stacks: [],
+  /* PUT …/merge-async and the polls of its uuid, answered in order (the last repeats). */
+  async: { put: { status: 202, body: { status: 'pending', details: { uuid: 'u-1', message: 'Merge request accepted' } } },
+    polls: [{ status: 'merged', details: { message: 'Merged', sha: MERGE_SHA } }] },
 });
 
 /* One app instance per case, so module state (MERGING, CONFIG) never leaks. */
 function run({ config = baseConfig(), row = baseRow(), gh = baseGh(), confirm = true, hooks = {} } = {}) {
   const log = [];
   const toasts = [];
+  /* Every request, toast and event in order, to check what happens before what. */
+  const timeline = [];
   const confirms = [];
   const events = [];
   const state = { config };
@@ -79,10 +86,18 @@ function run({ config = baseConfig(), row = baseRow(), gh = baseGh(), confirm = 
     const method = init.method || 'GET';
     const ok = body => (body === null || body === undefined ? reply(404, { message: 'Not Found' }) : reply(200, body));
     if (method === 'PUT' && path === '/repos/acme/app/pulls/7/merge') return reply(gh.put.status, gh.put.body);
+    if (method === 'PUT' && path === '/repos/acme/app/pulls/7/merge-async') return reply(gh.async.put.status, gh.async.put.body);
     if (method !== 'GET') return reply(405, { message: 'unexpected' });
+    if (path === '/repos/acme/app/stacks?pull_request=7') {
+      return gh.stacks && gh.stacks.status ? reply(gh.stacks.status, gh.stacks.body) : ok(gh.stacks);
+    }
+    if (path.startsWith('/repos/acme/app/pulls/7/merge-async/')) {
+      const polls = gh.async.polls;
+      return ok(polls.length > 1 ? polls.shift() : polls[0]);
+    }
     if (path === '/user') return ok(gh.user);
     if (path === '/repos/acme/app') return ok(gh.repo);
-    if (path === '/repos/acme/app/pulls/7') return ok(typeof gh.pr === 'function' ? gh.pr(log) : gh.pr);
+    if (path === '/repos/acme/app/pulls/7') return ok(typeof gh.pr === 'function' ? gh.pr(log, init) : gh.pr);
     if (path === `/repos/acme/app/commits/${SHA}/check-runs?per_page=100`) return ok(gh.checks);
     if (path === '/repos/acme/app/pulls/7/reviews?per_page=100') return ok(gh.reviews);
     if (path === '/repos/acme/app/actions/workflows/11') return ok(gh.workflow);
@@ -92,6 +107,7 @@ function run({ config = baseConfig(), row = baseRow(), gh = baseGh(), confirm = 
   const lucidos = {
     proxy: name => ({
       fetch: async (path, init = {}) => {
+        timeline.push(`${init.method || 'GET'} ${path}`);
         log.push({ proxy: name, method: init.method || 'GET', path, headers: init.headers || {},
           body: init.body === undefined ? undefined : JSON.parse(init.body) });
         return route(path, init);
@@ -102,10 +118,10 @@ function run({ config = baseConfig(), row = baseRow(), gh = baseGh(), confirm = 
       throw Object.assign(new Error('not found'), { httpCode: 404 });
     } },
     ui: {
-      toast: (message, tone) => toasts.push({ message, tone }),
+      toast: (message, tone, opts = {}) => { timeline.push(`toast ${message}`); toasts.push({ message, tone, title: opts.title }); },
       confirm: async opts => { confirms.push(opts); if (hooks.onConfirm) hooks.onConfirm(state); return confirm; },
     },
-    events: { emit: async (type, payload) => { events.push({ type, payload }); } },
+    events: { emit: async (type, payload) => { timeline.push(`event ${type}`); events.push({ type, payload }); } },
   };
   const ctx = {
     lucidos: new Proxy(lucidos, { get: (t, k) => (k in t ? t[k] : anything()) }),
@@ -134,7 +150,7 @@ function run({ config = baseConfig(), row = baseRow(), gh = baseGh(), confirm = 
   state.tap = () => vm.runInContext('requestMerge(__row)', ctx);
   return ctx.__go().then(out => ({ ...out, log, toasts, confirms, events,
     puts: log.filter(r => r.method === 'PUT'),
-    lastToast: toasts.at(-1)?.message || '' }));
+    lastToast: toasts.at(-1)?.message || '', lastTitle: toasts.at(-1)?.title, timeline }));
 }
 
 const cases = [];
@@ -149,7 +165,11 @@ async function expectNoPut(name, opts, toastRe) {
     const r = await run(opts);
     assert.equal(r.puts.length, 0, `sent ${r.puts.length} PUT(s)`);
     assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'), 'recorded a merge');
-    if (toastRe) assert.match(r.lastToast, toastRe);
+    if (toastRe) {
+      assert.match(r.lastToast, toastRe);
+      assert.equal(r.lastTitle, 'Not merged', `toast title was ${r.lastTitle}`);
+    }
+    assert.ok(r.toasts.every(t => !/—/.test(`${t.title || ''} ${t.message}`)), 'an em dash in a toast');
     const live = r.merging.filter(m => m.phase !== 'merged');
     assert.equal(live.length, 0, 'button not given back');
     return r;
@@ -239,7 +259,7 @@ expectNoPut('refuses when permissions.push is false',
   { gh: gh({ repo: r => ({ ...r, permissions: { push: false, pull: true } }) }) }, /can't push to acme\/app/);
 expectNoPut('refuses when permissions are missing',
   { gh: gh({ repo: r => ({ ...r, permissions: undefined }) }) }, /can't push/);
-expectNoPut('refuses when the repo read fails', { gh: gh({ repo: null }) }, /couldn't read acme\/app from GitHub/);
+expectNoPut('refuses when the repo read fails', { gh: gh({ repo: null }) }, /Couldn't read acme\/app from GitHub/);
 expectNoPut('refuses an unknown merge_method by name', { config: withRepo({ merge_method: 'fast-forward' }) },
   /merge_method "fast-forward"/);
 expectNoPut('refuses a non-string merge_method', { config: withGroup({ merge_method: 42 }) }, /merge_method "42"/);
@@ -254,7 +274,7 @@ expectNoPut('in_app_merge turned off while the confirm was open',
 /* ---------- every existing refusal still sends zero PUTs ---------- */
 
 expectNoPut('wrong proxy login', { gh: gh({ user: { login: 'mallory' } }) }, /different GitHub account/);
-expectNoPut('/user read fails', { gh: gh({ user: null }) }, /couldn't read the PR/);
+expectNoPut('/user read fails', { gh: gh({ user: null }) }, /Couldn't read the PR/);
 expectNoPut('network error during the pre-flight',
   { hooks: { route: p => { if (p === '/user') throw new Error('offline'); } } }, /Couldn't reach GitHub/);
 test('already merged: shows Merged, sends no PUT, records nothing', async () => {
@@ -265,13 +285,13 @@ test('already merged: shows Merged, sends no PUT, records nothing', async () => 
 });
 expectNoPut('closed PR', { gh: gh({ pr: prWith({ state: 'closed' }) }) }, /is closed/);
 expectNoPut('draft PR', { gh: gh({ pr: prWith({ draft: true }) }) }, /is a draft/);
-expectNoPut('head moved', { gh: gh({ pr: prWith({ head: { sha: OLD } }) }) }, /new commits landed/);
+expectNoPut('head moved', { gh: gh({ pr: prWith({ head: { sha: OLD } }) }) }, /New commits landed/);
 expectNoPut('mergeable still null after the recheck', { gh: gh({ pr: prWith({ mergeable: null }) }) }, /still checking/);
 for (const st of ['dirty', 'blocked', 'behind', 'unknown', 'has_hooks']) {
-  expectNoPut(`mergeable_state ${st}`, { gh: gh({ pr: prWith({ mergeable_state: st }) }) }, /Not merged/);
+  expectNoPut(`mergeable_state ${st}`, { gh: gh({ pr: prWith({ mergeable_state: st }) }) }, /\S/);
 }
-expectNoPut('mergeable false', { gh: gh({ pr: prWith({ mergeable: false, mergeable_state: 'clean' }) }) }, /Not merged/);
-expectNoPut('no check runs', { gh: gh({ checks: { total_count: 0, check_runs: [] } }) }, /no checks have reported/);
+expectNoPut('mergeable false', { gh: gh({ pr: prWith({ mergeable: false, mergeable_state: 'clean' }) }) }, /\S/);
+expectNoPut('no check runs', { gh: gh({ checks: { total_count: 0, check_runs: [] } }) }, /No checks have reported/);
 expectNoPut('truncated check runs', { gh: gh({ checks: c => ({ ...c, total_count: 101 }) }) }, /more checks than one read/);
 expectNoPut('failed check', { gh: gh({ checks: c => ({ ...c, check_runs: [{ ...c.check_runs[0], conclusion: 'failure' }] }) }) },
   /build failed/);
@@ -288,12 +308,12 @@ expectNoPut('review read not an array', { gh: gh({ reviews: { message: 'odd' } }
 expectNoPut('changes requested', { gh: gh({ reviews: r => [...r, { user: { login: 'eve' }, state: 'CHANGES_REQUESTED',
   commit_id: SHA, submitted_at: '2026-12-02T00:00:00Z' }] }) }, /eve requested changes/);
 expectNoPut('approval on an earlier commit', { gh: gh({ reviews: r => [{ ...r[0], commit_id: OLD }] }) }, /approved an earlier commit/);
-expectNoPut('nobody approved', { gh: gh({ reviews: [] }) }, /nobody has approved/);
+expectNoPut('nobody approved', { gh: gh({ reviews: [] }) }, /Nobody has approved/);
 expectNoPut('waiting on a requested reviewer',
-  { gh: gh({ reviews: [], pr: prWith({ requested_reviewers: [{ login: 'carol' }] }) }) }, /waiting on carol/);
+  { gh: gh({ reviews: [], pr: prWith({ requested_reviewers: [{ login: 'carol' }] }) }) }, /Waiting on carol/);
 expectNoPut('my own approval does not count',
   { gh: gh({ reviews: [{ user: { login: 'octo' }, state: 'APPROVED', commit_id: SHA, submitted_at: '2026-12-01T00:00:00Z' }] }) },
-  /nobody has approved/);
+  /Nobody has approved/);
 expectNoPut('repo not listed for this group', { config: withRepo({ name: 'other' }) });
 expectNoPut('in_app_merge off', { config: withGroup({ in_app_merge: false }) });
 expectNoPut('no proxy configured', { config: { ...baseConfig(), github: {} } });
@@ -311,7 +331,7 @@ expectNoPut('required workflow run changed', {
   gh: gh({ workflow: { id: 11, path: '.github/workflows/ci.yml', state: 'active' },
     runs: { total_count: 1, workflow_runs: [{ id: 100, run_number: 6, run_attempt: 1, head_sha: SHA, event: 'pull_request',
       workflow_id: 11, status: 'completed', conclusion: 'success', pull_requests: [{ number: 7, head: { sha: SHA } }] }] } }),
-}, /required CI changed/);
+}, /Required CI changed/);
 
 /* ---------- require_ci: the switch that lets "no CI result" merge ---------- */
 
@@ -373,11 +393,11 @@ expectNoPut('require_ci false + a check run on another head refuses',
   /verified CI checks/);
 expectNoPut('require_ci false still refuses an unapproved head',
   { config: noCiConfig(false), row: noCiRow(), gh: gh({ checks: { total_count: 0, check_runs: [] }, reviews: [] }) },
-  /nobody has approved/);
+  /Nobody has approved/);
 expectNoPut('require_ci false still refuses a head that moved',
   { config: noCiConfig(false), row: noCiRow(),
     gh: gh({ checks: { total_count: 0, check_runs: [] }, pr: prWith({ head: { sha: OLD } }) }) },
-  /new commits landed/);
+  /New commits landed/);
 expectNoPut('require_ci false still refuses unstable',
   { config: noCiConfig(false), row: noCiRow(),
     gh: gh({ checks: { total_count: 0, check_runs: [] }, pr: prWith({ mergeable_state: 'unstable' }) }) },
@@ -405,7 +425,7 @@ for (const [label, top, group] of [['absent', undefined, undefined], ['true', tr
 test('require_ci true keeps refusing a head with no check runs', async () => {
   const r = await run({ config: withGroup({ require_ci: true }), gh: noRuns() });
   assert.equal(r.puts.length, 0);
-  assert.match(r.lastToast, /no checks have reported/);
+  assert.match(r.lastToast, /No checks have reported/);
 });
 test('require_ci true with passing CI still merges as before', async () => {
   const r = await run({ config: withGroup({ require_ci: true }) });
@@ -440,6 +460,243 @@ test('lost PUT answer re-reads the PR and records the merge with its method', as
   assert.equal(r.puts.length, 1);
   const rec = r.events.find(e => e.type === 'PrMergedFromPulls');
   assert.equal(rec?.payload.merge_method, 'merge');
+});
+
+/* ---------- GitHub native stacks: PUT …/merge-async, bottom-up only ---------- */
+
+/* A stack's list entry as GitHub returns it (real shape, read 2026-12-30). */
+const entry = (number, ref, merged_at = null) => ({ number, state: merged_at ? 'closed' : 'open', draft: false,
+  merged_at, head: { ref, sha: number === 7 ? SHA : OLD } });
+const stackOf = (...prs) => [{ id: 1, number: 90, node_id: 'PRS_x', url: 'https://api.github.com/repos/acme/app/stacks/90',
+  base: { ref: 'main' }, open: true, created_at: '2026-12-29T15:30:36Z', pull_requests: prs }];
+/* #7 is the bottom of the stack: it targets main, #8 sits on it. */
+const bottomStack = () => stackOf(entry(7, 'feat'), entry(8, 'feat-2'));
+/* The PR re-read answers merged once a merge request went out. Like GitHub, a
+ * read on API version 2026-03-10 has no merge_commit_sha at all. */
+const mergedAfterPut = (log, init = {}) => {
+  if (!log.some(x => x.method === 'PUT')) return baseGh().pr;
+  const pr = { ...baseGh().pr, merged: true, state: 'closed', merge_commit_sha: MERGE_SHA };
+  if ((init.headers || {})['X-GitHub-Api-Version'] === '2026-03-10') delete pr.merge_commit_sha;
+  return pr;
+};
+const asyncPuts = r => r.puts.filter(x => x.path === '/repos/acme/app/pulls/7/merge-async');
+const polls = r => r.log.filter(x => x.path.startsWith('/repos/acme/app/pulls/7/merge-async/'));
+
+test('not stacked: the stack read sends API version 2026-03-10 and the merge stays on PUT …/merge', async () => {
+  const r = await run();
+  const read = r.log.find(x => x.path === '/repos/acme/app/stacks?pull_request=7');
+  assert.ok(read, 'no stack read');
+  assert.equal(read.headers['X-GitHub-Api-Version'], '2026-03-10');
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.puts[0].path, '/repos/acme/app/pulls/7/merge');
+});
+
+for (const [method, body] of METHODS.map(([m, , b]) => [m, b])) {
+  test(`stacked bottom PR, ${method}: one PUT …/merge-async, polls to merged, records the merge`, async () => {
+    const r = await run({ config: withRepo({ merge_method: method }), gh: gh({ stacks: bottomStack(), pr: mergedAfterPut }) });
+    assert.equal(r.puts.length, 1, r.lastToast);
+    const put = asyncPuts(r)[0];
+    assert.ok(put, `PUT went to ${r.puts[0].path}`);
+    assert.deepEqual(put.body, { ...body, merge_action: 'direct_merge' });
+    assert.equal(put.headers['X-GitHub-Api-Version'], '2026-03-10');
+    assert.ok(put.headers['User-Agent'], 'no User-Agent');
+    assert.equal(polls(r).length, 1);
+    assert.equal(polls(r)[0].path, '/repos/acme/app/pulls/7/merge-async/u-1');
+    assert.equal(polls(r)[0].headers['X-GitHub-Api-Version'], '2026-03-10');
+    assert.match(r.confirms[0].message, /Lowest open PR in stack #90/);
+    const rec = r.events.find(e => e.type === 'PrMergedFromPulls');
+    assert.ok(rec, 'no PrMergedFromPulls');
+    assert.equal(rec.payload.merge_method, method);
+    assert.equal(rec.payload.merge_sha, MERGE_SHA);
+    assert.equal(r.lastToast, 'Merged #7');
+    assert.equal(r.merging[0]?.phase, 'merged');
+  });
+}
+
+test('stacked: pending polls keep going until merged', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut,
+    async: { put: baseGh().async.put, polls: [{ status: 'pending', details: { uuid: 'u-1', message: 'Merging' } },
+      { status: 'pending', details: { uuid: 'u-1', message: 'Merging' } }, { status: 'merged', details: { message: 'Merged', sha: MERGE_SHA } }] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(polls(r).length, 3);
+  assert.ok(r.events.some(e => e.type === 'PrMergedFromPulls'));
+});
+
+test('stacked: the bottom PR with the PRs below it already merged goes through', async () => {
+  const r = await run({ gh: gh({ stacks: stackOf(entry(5, 'feat-0', '2026-12-29T00:00:00Z'), entry(7, 'feat'), entry(8, 'feat-2')),
+    pr: mergedAfterPut }) });
+  assert.equal(asyncPuts(r).length, 1, r.lastToast);
+});
+
+expectNoPut('stacked: refuses a PR above an unmerged one, naming it',
+  { gh: gh({ pr: prWith({ base: { ref: 'feat-6' } }), stacks: stackOf(entry(6, 'feat-6'), entry(7, 'feat')) }) },
+  /#6 sits below #7 in stack #90 and isn't merged yet\. Stacks merge bottom-up: merge #6 first\./);
+expectNoPut('stacked: finds the PR below by branch, whatever order GitHub lists them in',
+  { gh: gh({ pr: prWith({ base: { ref: 'feat-6' } }), stacks: stackOf(entry(8, 'feat-2'), entry(7, 'feat'), entry(6, 'feat-6'), entry(5, 'feat-5')) }) },
+  /merge #6 first/);
+expectNoPut('stacked: refuses while GitHub has not retargeted a PR whose base merged',
+  { gh: gh({ pr: prWith({ base: { ref: 'feat-6' } }), stacks: stackOf(entry(6, 'feat-6', '2026-12-29T00:00:00Z'), entry(7, 'feat')) }) },
+  /#6 is merged, but #7 still targets its branch/);
+expectNoPut('stacked: refuses a base no PR in the stack owns, with the PR link',
+  { gh: gh({ pr: prWith({ base: { ref: 'elsewhere' } }), stacks: bottomStack() }) },
+  /no PR in stack #90 owns\. Merge it on GitHub: https:\/\/github\.com\/acme\/app\/pull\/7/);
+expectNoPut('stacked: refuses when the stack read fails', { gh: gh({ stacks: { status: 500, body: { message: 'Server Error' } } }) },
+  /Couldn't read whether #7 is in a stack: Server Error/);
+expectNoPut('stacked: refuses when the stack read is not a list', { gh: gh({ stacks: { message: 'odd' } }) },
+  /Couldn't read whether #7 is in a stack/);
+expectNoPut('stacked: refuses a PR GitHub puts in two stacks',
+  { gh: gh({ stacks: [...bottomStack(), { ...bottomStack()[0], number: 91 }] }) }, /more than one stack/);
+expectNoPut('stacked: every later gate still applies (no approval)', { gh: gh({ stacks: bottomStack(), reviews: [] }) },
+  /Nobody has approved/);
+expectNoPut('stacked: cancel at the confirm sends nothing', { gh: gh({ stacks: bottomStack() }), confirm: false });
+
+test('stacked: async failed is reported with GitHub\'s words, nothing recorded, button back', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: baseGh().async.put, polls: [{ status: 'failed', details: { message: 'Required status check "e2e" is expected.' } }] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.lastTitle, 'Not merged');
+  assert.equal(r.lastToast, 'GitHub said: Required status check "e2e" is expected.');
+  assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'));
+  assert.equal(r.merging.length, 0);
+});
+
+test('stacked: enqueued is not Merged', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: baseGh().async.put, polls: [{ status: 'enqueued', details: { message: 'Added to the merge queue' } }] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.lastTitle, 'Queued, not merged yet');
+  assert.ok(!r.toasts.some(t => /^Merged/.test(t.message)), 'said Merged');
+  assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'));
+  assert.ok(r.events.some(e => e.type === 'PrStatusRefreshRequested'));
+  assert.equal(r.merging.length, 0);
+});
+
+test('stacked: still pending after every poll is reported as not confirmed, not Merged', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: baseGh().async.put, polls: [{ status: 'pending', details: { uuid: 'u-1', message: 'Merging' } }] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(polls(r).length, 30);
+  assert.equal(r.lastTitle, 'Merge not confirmed');
+  assert.match(r.lastToast, /GitHub is still merging #7/);
+  assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'));
+});
+
+test('stacked: a 202 with no uuid is not confirmed, and is never polled', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: { status: 202, body: { status: 'pending', details: { message: 'Accepted' } } }, polls: [] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(polls(r).length, 0);
+  assert.equal(r.lastTitle, 'Merge not confirmed');
+});
+
+test('stacked: 409 (a merge already running) refuses after one PUT', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: { status: 409, body: { message: 'A merge request is already enqueued' } }, polls: [] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.match(r.lastToast, /already has a merge running for #7/);
+  assert.equal(polls(r).length, 0);
+});
+
+test('stacked: 400 refuses with GitHub\'s words after one PUT', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: { status: 400, body: { message: 'Pull request is not mergeable.' } }, polls: [] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.lastToast, 'GitHub said: Pull request is not mergeable.');
+});
+
+test('stacked: a 200 merged (merged before this request) shows Already merged and records nothing', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(),
+    async: { put: { status: 200, body: { status: 'merged', details: { message: 'Already merged', sha: MERGE_SHA } } }, polls: [] } }) });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.lastToast, 'Already merged');
+  assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'));
+});
+
+test('stacked: a lost merge-async answer re-reads the PR before saying anything', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut }),
+    hooks: { route: (p, init) => { if (init.method === 'PUT') throw new Error('aborted'); } } });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.events.find(e => e.type === 'PrMergedFromPulls')?.payload.merge_sha, MERGE_SHA);
+});
+
+test('stacked: a lost answer on a PR still open is not confirmed, not "not merged"', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack() }),
+    hooks: { route: (p, init) => { if (init.method === 'PUT') throw new Error('aborted'); } } });
+  assert.equal(r.puts.length, 1);
+  assert.equal(r.lastTitle, 'Merge not confirmed');
+  assert.ok(!r.events.some(e => e.type === 'PrMergedFromPulls'));
+});
+
+/* ---------- the merge commit on a stacked merge's record ---------- */
+
+const POLL_SHA = 'd'.repeat(40);
+const mergedPoll = details => ({ put: baseGh().async.put, polls: [{ status: 'merged', details }] });
+const prReadsAfterPut = r => r.log.slice(r.log.findIndex(x => x.method === 'PUT') + 1)
+  .filter(x => x.method === 'GET' && x.path === '/repos/acme/app/pulls/7');
+const recSha = r => r.events.find(e => e.type === 'PrMergedFromPulls')?.payload.merge_sha;
+
+test('stacked merge sha: taken from the poll result when it carries one', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut,
+    async: mergedPoll({ message: 'Merged', sha: POLL_SHA }) }) });
+  assert.equal(recSha(r), POLL_SHA);
+  assert.equal(prReadsAfterPut(r).length, 0, 'read the PR although the poll had the sha');
+});
+
+test('stacked merge sha: no sha in the poll re-reads the PR on the default API version', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut, async: mergedPoll({ message: 'Merged' }) }) });
+  assert.equal(recSha(r), MERGE_SHA);
+  const reads = prReadsAfterPut(r);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].headers['X-GitHub-Api-Version'], '2022-11-28');
+});
+
+test('stacked merge sha: a poll sha equal to the head is not the merge commit', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut,
+    async: mergedPoll({ message: 'Merged', sha: SHA }) }) });
+  assert.equal(recSha(r), MERGE_SHA);
+});
+
+test('stacked merge sha: a malformed poll sha falls back to the PR', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut,
+    async: mergedPoll({ message: 'Merged', sha: 'abc' }) }) });
+  assert.equal(recSha(r), MERGE_SHA);
+});
+
+test('stacked merge sha: null only when neither the poll nor the PR has one', async () => {
+  const noSha = (log, init) => { const pr = mergedAfterPut(log, init); delete pr.merge_commit_sha; return pr; };
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: noSha, async: mergedPoll({ message: 'Merged' }) }) });
+  const rec = r.events.find(e => e.type === 'PrMergedFromPulls');
+  assert.ok(rec, 'no PrMergedFromPulls');
+  assert.equal(rec.payload.merge_sha, null);
+  assert.equal(r.merging[0]?.phase, 'merged');
+  assert.equal(r.lastToast, 'Merged #7');
+});
+
+test('stacked merge sha: a failed PR re-read still shows Merged and records null', async () => {
+  let putSeen = false;
+  const r = await run({ gh: gh({ stacks: bottomStack(), async: mergedPoll({ message: 'Merged' }) }),
+    hooks: { route: (p, init) => {
+      if (init.method === 'PUT') { putSeen = true; return undefined; }
+      if (putSeen && p === '/repos/acme/app/pulls/7') throw new Error('offline');
+    } } });
+  assert.equal(r.merging[0]?.phase, 'merged');
+  assert.equal(r.lastToast, 'Merged #7');
+  assert.equal(recSha(r), null);
+});
+
+test('stacked merge sha: Merged shows before the sha lookup, the record after it', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut, async: mergedPoll({ message: 'Merged' }) }) });
+  const t = r.timeline;
+  const shown = t.indexOf('toast Merged #7');
+  const lookup = t.lastIndexOf('GET /repos/acme/app/pulls/7');
+  const record = t.indexOf('event PrMergedFromPulls');
+  assert.ok(shown >= 0 && lookup > shown && record > lookup, t.join('\n'));
+});
+
+test('stacked lost answer: the PR re-read is on the default version, so the record has the sha', async () => {
+  const r = await run({ gh: gh({ stacks: bottomStack(), pr: mergedAfterPut }),
+    hooks: { route: (p, init) => { if (init.method === 'PUT') throw new Error('aborted'); } } });
+  assert.equal(recSha(r), MERGE_SHA);
 });
 
 /* ---------- run ---------- */
