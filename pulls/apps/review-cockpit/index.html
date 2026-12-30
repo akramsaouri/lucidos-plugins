@@ -421,6 +421,7 @@
       .prep-open { font: inherit; background: none; border: 0; padding: 0; cursor: pointer;
                    display: inline-flex; align-items: center; gap: var(--space-xs); }
       @media (hover: hover) { .prep-open:hover { color: var(--accent); } }
+      .reprep-btn { --accent-action: var(--accent-yellow); }
       .prep-stale { color: var(--accent-yellow); }
 
       /* ---- 7. the drawer: where the work happens ------------------------
@@ -5003,7 +5004,7 @@ function stepSlotHtml(row) {
       rel="noopener"${openAttrs(row.pr)} data-tooltip="${esc(s.tip || row.why || '')}"
       aria-label="${esc(`${s.label} on GitHub, #${row.number}`)}">${esc(s.label)} ↗</a>`;
   }
-  return `<button type="button" class="action-btn slot-btn${s.confirm ? ' action-btn-confirm' : ''}${s.redo ? ' action-btn-secondary' : ''}" ${s.attrs}
+  return `<button type="button" class="action-btn slot-btn${s.confirm ? ' action-btn-confirm' : ''}${s.redo ? ' reprep-btn' : ''}" ${s.attrs}
     data-tooltip="${esc(s.tip || row.why || '')}" aria-label="${esc(`${s.label}, #${row.number}`)}">${esc(s.label)}</button>`;
 }
 
