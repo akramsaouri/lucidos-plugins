@@ -1051,10 +1051,17 @@ def cache_avatars(logins, groups=()):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "lucidos-pulls"})
             with urllib.request.urlopen(req, timeout=20) as r:
-                return r.read(1_000_000)
+                data = r.read(1_000_001)
         except Exception as e:
             print(f"avatar {label}: {type(e).__name__}", file=sys.stderr)
             return None
+        # A cut-off image still sniffs as one and then fails to draw, so an
+        # oversized one is refused (falling back to the owner) rather than
+        # cached truncated.
+        if len(data) > 1_000_000:
+            print(f"avatar {label}: over 1 MB, skipped", file=sys.stderr)
+            return None
+        return data
 
     def store(data, name, label):
         """The cached workspace path, or None (reason on stderr)."""
