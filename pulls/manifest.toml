@@ -1,5 +1,5 @@
 id = "pulls"
-version = "0.9.1"
+version = "0.9.2"
 name = "Pulls"
 description = "Pulls shows one next action or wait for each pull request. Read approval comments and Activity, see which checks passed on the current commit and prepare reviews on demand or automatically. Setup asks for your GitHub login and repos and offers the cron schedules for the PR watch and the status and queue sweeps. Includes the Pulls Home widget."
 source = "https://github.com/akramsaouri/lucidos-plugins/tree/main/pulls"
@@ -17,6 +17,9 @@ what changed in one line, run step 4's skill check and step 6's proof, and stop.
 say what is in place and do only the rest. Never ask again for what the config already answers, and keep every
 key already in it when you write it. Keep existing schedules, paused states, opted-out schedules and prep choices.
 An absent PR watch is intentional for manual prep. Never enable automatic prep to complete setup.
+
+- **Updating to 0.9.2:** no config migration. The Re-prep button is now a filled yellow button instead
+  of the outlined secondary style.
 
 - **Updating to 0.9.1:** no config migration. A review row already prepped at its current head shows
   Re-prep (outlined) instead of Review, and its Issues chip opens the findings.
